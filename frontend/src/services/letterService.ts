@@ -1,0 +1,94 @@
+import api from './api'
+import type {
+  LetterTemplate,
+  LetterTemplateListItem,
+  LetterTemplateCreate,
+  LetterTemplateUpdate,
+  LetterGenerateRequest,
+  LetterGenerateResponse,
+  LetterPreviewRequest,
+  LetterPreviewResponse,
+  TableColumnsResponse,
+} from '../types'
+
+export const letterService = {
+  // ============ Template CRUD ============
+
+  async listTemplates(includeArchived = false): Promise<LetterTemplateListItem[]> {
+    const response = await api.get<LetterTemplateListItem[]>('/letters/templates', {
+      params: { include_archived: includeArchived },
+    })
+    return response.data
+  },
+
+  async getTemplate(id: number): Promise<LetterTemplate> {
+    const response = await api.get<LetterTemplate>(`/letters/templates/${id}`)
+    return response.data
+  },
+
+  async createTemplate(data: LetterTemplateCreate): Promise<LetterTemplate> {
+    const response = await api.post<LetterTemplate>('/letters/templates', data)
+    return response.data
+  },
+
+  async updateTemplate(id: number, data: LetterTemplateUpdate): Promise<LetterTemplate> {
+    const response = await api.put<LetterTemplate>(`/letters/templates/${id}`, data)
+    return response.data
+  },
+
+  async deleteTemplate(id: number): Promise<void> {
+    await api.delete(`/letters/templates/${id}`)
+  },
+
+  async duplicateTemplate(id: number, name?: string): Promise<LetterTemplate> {
+    const response = await api.post<LetterTemplate>(`/letters/templates/${id}/duplicate`, null, {
+      params: name ? { name } : undefined,
+    })
+    return response.data
+  },
+
+  // ============ Table Columns ============
+
+  async getTemplateColumns(templateId: number): Promise<TableColumnsResponse> {
+    const response = await api.get<TableColumnsResponse>(`/letters/templates/${templateId}/columns`)
+    return response.data
+  },
+
+  async getTableColumns(databaseId: number, tableId: number): Promise<TableColumnsResponse> {
+    const response = await api.get<TableColumnsResponse>(
+      `/letters/databases/${databaseId}/tables/${tableId}/columns`
+    )
+    return response.data
+  },
+
+  // ============ Letter Generation ============
+
+  async previewLetter(data: LetterPreviewRequest): Promise<LetterPreviewResponse> {
+    const response = await api.post<LetterPreviewResponse>('/letters/preview', data)
+    return response.data
+  },
+
+  async generateLetters(data: LetterGenerateRequest): Promise<LetterGenerateResponse> {
+    const response = await api.post<LetterGenerateResponse>('/letters/generate', data)
+    return response.data
+  },
+
+  async downloadGeneratedLetters(jobId: string): Promise<Blob> {
+    const response = await api.get(`/letters/generate/${jobId}/download`, {
+      responseType: 'blob',
+    })
+    return response.data
+  },
+
+  // Helper to trigger download
+  downloadFile(blob: Blob, filename: string): void {
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.setAttribute('download', filename)
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.URL.revokeObjectURL(url)
+  },
+}

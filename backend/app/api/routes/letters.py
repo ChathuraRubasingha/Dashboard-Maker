@@ -1,0 +1,193 @@
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+from typing import List
+from io import BytesIO
+
+from app.core.database import get_db
+from app.core.security import verify_api_key
+from app.services.letter_service import LetterService
+from app.schemas.letter_template import (
+    LetterTemplateCreate,
+    LetterTemplateUpdate,
+    LetterTemplateResponse,
+    LetterTemplateListResponse,
+    LetterGenerateRequest,
+    LetterGenerateResponse,
+    LetterPreviewRequest,
+    LetterPreviewResponse,
+    TableColumnsResponse,
+)
+
+router = APIRouter()
+
+
+# ============ Template CRUD Endpoints ============
+
+@router.get("/templates", response_model=List[LetterTemplateListResponse])
+async def list_templates(
+    include_archived: bool = Query(False),
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """List all letter templates."""
+    service = LetterService(db)
+    templates = await service.get_templates(include_archived=include_archived)
+    return templates
+
+
+@router.post("/templates", response_model=LetterTemplateResponse)
+async def create_template(
+    data: LetterTemplateCreate,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Create a new letter template."""
+    try:
+        service = LetterService(db)
+        template = await service.create_template(data)
+        return template
+    except Exception as e:
+        import traceback
+        print(f"Error creating template: {e}")
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/templates/{template_id}", response_model=LetterTemplateResponse)
+async def get_template(
+    template_id: int,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Get a single letter template by ID."""
+    service = LetterService(db)
+    template = await service.get_template(template_id)
+    if not template:
+        raise HTTPException(status_code=404, detail="Template not found")
+    return template
+
+
+@router.put("/templates/{template_id}", response_model=LetterTemplateResponse)
+async def update_template(
+    template_id: int,
+    data: LetterTemplateUpdate,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Update a letter template."""
+    service = LetterService(db)
+    template = await service.update_template(template_id, data)
+    if not template:
+        raise HTTPException(status_code=404, detail="Template not found")
+    return template
+
+
+@router.delete("/templates/{template_id}")
+async def delete_template(
+    template_id: int,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Delete a letter template."""
+    service = LetterService(db)
+    success = await service.delete_template(template_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Template not found")
+    return {"message": "Template deleted successfully"}
+
+
+@router.post("/templates/{template_id}/duplicate", response_model=LetterTemplateResponse)
+async def duplicate_template(
+    template_id: int,
+    name: str = Query(None, description="New name for duplicated template"),
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Duplicate a letter template."""
+    service = LetterService(db)
+    template = await service.duplicate_template(template_id, name)
+    if not template:
+        raise HTTPException(status_code=404, detail="Template not found")
+    return template
+
+
+# ============ Table Column Endpoints ============
+
+@router.get("/templates/{template_id}/columns", response_model=TableColumnsResponse)
+async def get_template_columns(
+    template_id: int,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Get available columns for the template's data source table."""
+    service = LetterService(db)
+    columns = await service.get_template_columns(template_id)
+    if columns is None:
+        raise HTTPException(status_code=404, detail="Template not found or no data source configured")
+    return columns
+
+
+@router.get("/databases/{database_id}/tables/{table_id}/columns", response_model=TableColumnsResponse)
+async def get_table_columns(
+    database_id: int,
+    table_id: int,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Get columns for a specific database table."""
+    service = LetterService(db)
+    columns = await service.get_table_columns(database_id, table_id)
+    if columns is None:
+        raise HTTPException(status_code=404, detail="Table not found")
+    return columns
+
+
+# ============ Letter Generation Endpoints ============
+
+@router.post("/preview", response_model=LetterPreviewResponse)
+async def preview_letter(
+    data: LetterPreviewRequest,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Generate a preview of the letter with sample data."""
+    service = LetterService(db)
+    preview = await service.preview_letter(data)
+    if preview is None:
+        raise HTTPException(status_code=404, detail="Template not found")
+    return preview
+
+
+@router.post("/generate", response_model=LetterGenerateResponse)
+async def generate_letters(
+    data: LetterGenerateRequest,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Generate letters (single or bulk)."""
+    service = LetterService(db)
+    result = await service.generate_letters(data)
+    return result
+
+
+@router.get("/generate/{job_id}/download")
+async def download_generated_letters(
+    job_id: str,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Download generated letters (PDF or ZIP for bulk)."""
+    service = LetterService(db)
+    file_data, filename, content_type = await service.get_generated_file(job_id)
+
+    if file_data is None:
+        raise HTTPException(status_code=404, detail="Generated file not found or expired")
+
+    return StreamingResponse(
+        BytesIO(file_data),
+        media_type=content_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"'
+        }
+    )

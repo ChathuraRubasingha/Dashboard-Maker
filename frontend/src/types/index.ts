@@ -825,3 +825,147 @@ export interface ExcelReportUpdate {
   is_public?: boolean
   is_archived?: boolean
 }
+
+// ============ Letter Template Types ============
+
+export type LetterPlaceholderType = 'database' | 'manual'
+export type LetterPlaceholderScope = 'global' | 'per_employee'
+
+export interface LetterPlaceholder {
+  name: string
+  type: LetterPlaceholderType
+  column?: string  // For database type: actual column name
+  scope?: LetterPlaceholderScope  // For manual type: global or per_employee
+}
+
+export interface LetterTextStyle {
+  fontSize?: number
+  fontFamily?: string
+  fontWeight?: string
+  fontStyle?: string
+  textDecoration?: string
+  textAlign?: string
+  color?: string
+  backgroundColor?: string
+  lineHeight?: number
+  letterSpacing?: number
+}
+
+export interface LetterPageMargins {
+  top: number
+  right: number
+  bottom: number
+  left: number
+}
+
+export interface LetterPageSettings {
+  size: string  // A4, Letter, Legal
+  orientation: string  // portrait, landscape
+  margins: LetterPageMargins
+}
+
+export interface LetterTemplate {
+  id: number
+  name: string
+  description: string | null
+  content: string
+  style: LetterTextStyle
+  database_id: number | null
+  table_id: number | null
+  table_name: string | null
+  placeholders: LetterPlaceholder[]
+  page_settings: LetterPageSettings
+  is_archived: boolean
+  created_at: string
+  updated_at: string | null
+}
+
+export interface LetterTemplateListItem {
+  id: number
+  name: string
+  description: string | null
+  table_name: string | null
+  placeholder_count: number
+  is_archived: boolean
+  created_at: string
+  updated_at: string | null
+}
+
+export interface LetterTemplateCreate {
+  name: string
+  description?: string
+  content?: string
+  style?: LetterTextStyle
+  database_id?: number
+  table_id?: number
+  table_name?: string
+  placeholders?: LetterPlaceholder[]
+  page_settings?: LetterPageSettings
+}
+
+export interface LetterTemplateUpdate {
+  name?: string
+  description?: string
+  content?: string
+  style?: LetterTextStyle
+  database_id?: number
+  table_id?: number
+  table_name?: string
+  placeholders?: LetterPlaceholder[]
+  page_settings?: LetterPageSettings
+  is_archived?: boolean
+}
+
+// Letter generation types
+export interface ManualPlaceholderValue {
+  placeholder_name: string
+  value: string
+}
+
+export interface PerEmployeeValues {
+  employee_id: string
+  values: ManualPlaceholderValue[]
+}
+
+export interface LetterGenerateRequest {
+  template_id: number
+  mode: 'single' | 'bulk'
+  employee_id?: string
+  employee_ids?: string[]
+  id_column: string
+  global_values?: ManualPlaceholderValue[]
+  per_employee_values?: PerEmployeeValues[]
+}
+
+export interface LetterGenerateResponse {
+  success: boolean
+  message: string
+  job_id?: string
+  download_url?: string
+  letter_count: number
+}
+
+export interface LetterPreviewRequest {
+  template_id: number
+  sample_employee_id?: string
+  id_column: string
+  manual_values?: ManualPlaceholderValue[]
+}
+
+export interface LetterPreviewResponse {
+  content: string
+  employee_data?: Record<string, any>
+}
+
+export interface TableColumnInfo {
+  name: string
+  display_name: string
+  type: string
+}
+
+export interface TableColumnsResponse {
+  database_id: number
+  table_id: number
+  table_name: string
+  columns: TableColumnInfo[]
+}

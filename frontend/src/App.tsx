@@ -10,6 +10,9 @@ import ReportList from './pages/ReportList'
 import ReportDesigner from './pages/ReportDesigner'
 import ExcelTemplates from './pages/ExcelTemplates'
 import ExcelReportEditor from './pages/ExcelReportEditor'
+import LetterTemplates from './pages/LetterTemplates'
+import LetterBuilder from './pages/LetterBuilder'
+import LetterGenerate from './pages/LetterGenerate'
 import DatabaseManager from './pages/DatabaseManager'
 import { QueryBuilder } from './components/QueryBuilder'
 
@@ -31,6 +34,9 @@ function App() {
         <Route path="excel-templates" element={<ExcelTemplates />} />
         <Route path="excel-reports/new" element={<ExcelReportEditor />} />
         <Route path="excel-reports/:reportId" element={<ExcelReportEditor />} />
+        <Route path="letters" element={<LetterTemplates />} />
+        <Route path="letters/:id" element={<LetterBuilder />} />
+        <Route path="letters/:id/generate" element={<LetterGenerate />} />
         <Route path="query-builder" element={<QueryBuilder />} />
         <Route path="databases" element={<DatabaseManager />} />
       </Route>

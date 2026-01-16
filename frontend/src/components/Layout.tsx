@@ -16,6 +16,7 @@ import {
   LogOut,
   Sparkles,
   Home,
+  Mail,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import clsx from 'clsx'
@@ -34,6 +35,13 @@ const navigation = [
     icon: FileText,
     description: 'Build & share',
     color: 'purple'
+  },
+  {
+    name: 'Letters',
+    href: '/letters',
+    icon: Mail,
+    description: 'Letter templates',
+    color: 'blue'
   },
   {
     name: 'Visualizations',
@@ -70,6 +78,12 @@ const colorClasses = {
     bgLight: 'bg-purple-50',
     text: 'text-purple-600',
     border: 'border-purple-500',
+  },
+  blue: {
+    bg: 'bg-blue-500',
+    bgLight: 'bg-blue-50',
+    text: 'text-blue-600',
+    border: 'border-blue-500',
   },
   emerald: {
     bg: 'bg-emerald-500',
