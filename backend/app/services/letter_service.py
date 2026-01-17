@@ -96,6 +96,7 @@ class LetterService:
             table_name=template.table_name,
             placeholders=template.placeholders or [],
             page_settings=template.page_settings or {},
+            header_footer=template.header_footer,
             is_archived=template.is_archived,
             created_at=template.created_at,
             updated_at=template.updated_at,
@@ -133,6 +134,7 @@ class LetterService:
                 "orientation": "portrait",
                 "margins": {"top": 40, "right": 40, "bottom": 40, "left": 40}
             },
+            header_footer=data.header_footer.model_dump() if data.header_footer else None,
         )
 
         self.db.add(template)
@@ -151,6 +153,9 @@ class LetterService:
             return None
 
         update_data = data.model_dump(exclude_unset=True)
+        print(f"update_data keys: {update_data.keys()}")
+        if 'header_footer' in update_data:
+            print(f"header_footer type: {type(update_data['header_footer'])}, value: {str(update_data['header_footer'])[:200]}")
 
         # If content is updated, re-detect placeholders
         if 'content' in update_data:
@@ -159,20 +164,29 @@ class LetterService:
             existing = template.placeholders or []
             update_data['placeholders'] = self._merge_placeholders(detected, existing)
 
-        # Convert Pydantic models to dicts
+        # Convert Pydantic models to dicts - handle both Pydantic models and plain dicts
+        def to_dict(obj):
+            if obj is None:
+                return None
+            if hasattr(obj, 'model_dump'):
+                return obj.model_dump()
+            if isinstance(obj, dict):
+                return obj
+            return obj
+
         if 'style' in update_data and update_data['style']:
-            update_data['style'] = update_data['style'].model_dump() if hasattr(update_data['style'], 'model_dump') else update_data['style']
+            update_data['style'] = to_dict(update_data['style'])
         if 'page_settings' in update_data and update_data['page_settings']:
-            update_data['page_settings'] = update_data['page_settings'].model_dump() if hasattr(update_data['page_settings'], 'model_dump') else update_data['page_settings']
+            update_data['page_settings'] = to_dict(update_data['page_settings'])
+        if 'header_footer' in update_data and update_data['header_footer'] is not None:
+            update_data['header_footer'] = to_dict(update_data['header_footer'])
         if 'placeholders' in update_data and update_data['placeholders']:
             update_data['placeholders'] = [
-                p.model_dump() if hasattr(p, 'model_dump') else p
-                for p in update_data['placeholders']
+                to_dict(p) for p in update_data['placeholders']
             ]
         if 'blocks' in update_data and update_data['blocks']:
             update_data['blocks'] = [
-                b.model_dump() if hasattr(b, 'model_dump') else b
-                for b in update_data['blocks']
+                to_dict(b) for b in update_data['blocks']
             ]
 
         for key, value in update_data.items():
@@ -210,6 +224,7 @@ class LetterService:
             table_name=template.table_name,
             placeholders=template.placeholders,
             page_settings=template.page_settings,
+            header_footer=template.header_footer,
         )
 
         self.db.add(new_template)

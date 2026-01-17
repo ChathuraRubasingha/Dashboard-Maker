@@ -76,11 +76,20 @@ async def update_template(
     _: str = Depends(verify_api_key)
 ):
     """Update a letter template."""
-    service = LetterService(db)
-    template = await service.update_template(template_id, data)
-    if not template:
-        raise HTTPException(status_code=404, detail="Template not found")
-    return template
+    try:
+        print(f"Updating template {template_id} with header_footer: {data.header_footer}")
+        service = LetterService(db)
+        template = await service.update_template(template_id, data)
+        if not template:
+            raise HTTPException(status_code=404, detail="Template not found")
+        return template
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        print(f"Error updating template: {e}")
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.delete("/templates/{template_id}")

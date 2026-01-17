@@ -46,6 +46,23 @@ class PageSettings(BaseModel):
     margins: PageMargins = Field(default_factory=PageMargins)
 
 
+class HeaderFooterSettings(BaseModel):
+    """Letterhead background image settings."""
+    # New single background image format
+    backgroundImage: Optional[str] = None  # Base64 encoded image or URL - full page background
+    enabled: bool = False
+    opacity: int = 100  # 0-100, allows content to be visible over the background
+    # Legacy separate header/footer format (for backward compatibility)
+    headerImage: Optional[str] = None  # Base64 encoded image or URL
+    headerHeight: int = 100  # Height in pixels
+    headerEnabled: bool = False
+    footerImage: Optional[str] = None
+    footerHeight: int = 80
+    footerEnabled: bool = False
+    showHeaderOnFirstPageOnly: bool = False
+    showFooterOnFirstPageOnly: bool = False
+
+
 # Block structures (matching frontend LetterBlock types)
 class CanvasPosition(BaseModel):
     """Position for canvas mode blocks."""
@@ -88,6 +105,7 @@ class LetterTemplateCreate(BaseModel):
     table_name: Optional[str] = None
     placeholders: Optional[List[Placeholder]] = None
     page_settings: Optional[PageSettings] = None
+    header_footer: Optional[HeaderFooterSettings] = None
 
 
 class LetterTemplateUpdate(BaseModel):
@@ -102,6 +120,7 @@ class LetterTemplateUpdate(BaseModel):
     table_name: Optional[str] = None
     placeholders: Optional[List[Placeholder]] = None
     page_settings: Optional[PageSettings] = None
+    header_footer: Optional[HeaderFooterSettings] = None
     is_archived: Optional[bool] = None
 
 
@@ -118,6 +137,7 @@ class LetterTemplateResponse(BaseModel):
     table_name: Optional[str]
     placeholders: List[Dict[str, Any]]
     page_settings: Dict[str, Any]
+    header_footer: Optional[Dict[str, Any]] = None
     is_archived: bool
     created_at: datetime
     updated_at: Optional[datetime]

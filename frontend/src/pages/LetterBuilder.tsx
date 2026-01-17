@@ -18,17 +18,11 @@ import {
 import {
   Save,
   ArrowLeft,
-  Share2,
-  Eye,
-  Edit3,
   Type,
-  Minus,
   GripVertical,
-  Trash2,
   FileText as FileIcon,
   X,
   Download,
-  Image as ImageIcon,
   ZoomIn,
   ZoomOut,
   Database,
@@ -57,19 +51,16 @@ import {
   Table2,
   Undo2,
   Redo2,
-  Link,
   ListOrdered,
   List,
-  Heading1,
-  Heading2,
-  Heading3,
   Plus,
-  MoreHorizontal,
-  Printer,
   FileDown,
+  Image as ImageIcon,
+  Upload,
+  Trash2,
+  Layout,
 } from 'lucide-react'
 import clsx from 'clsx'
-import { v4 as uuidv4 } from 'uuid'
 import { letterService } from '../services/letterService'
 import { metabaseService } from '../services/metabaseService'
 import type {
@@ -83,6 +74,13 @@ interface TableColumn {
   display_name: string
   base_type?: string
   table_name?: string
+}
+
+// Letterhead background image settings
+interface LetterheadSettings {
+  backgroundImage: string | null // base64 or URL - full page background
+  enabled: boolean
+  opacity: number // 0-100, allows content to be visible over the background
 }
 
 // Page size options in pixels (at 96 DPI)
@@ -128,9 +126,9 @@ export default function LetterBuilder() {
   const [templateDescription, setTemplateDescription] = useState('')
   const [placeholders, setPlaceholders] = useState<LetterPlaceholder[]>([])
 
-  // Editor content - using contenteditable HTML
-  const [editorContent, setEditorContent] = useState('')
+  // Editor ref - content managed directly in DOM to avoid cursor reset issues
   const editorRef = useRef<HTMLDivElement>(null)
+  const initialContentLoadedRef = useRef(false)
 
   // Data source state
   const [databaseId, setDatabaseId] = useState<number | null>(null)
@@ -141,6 +139,14 @@ export default function LetterBuilder() {
   const [pageSize, setPageSize] = useState<'A4' | 'Letter' | 'Legal'>('A4')
   const [pageOrientation, setPageOrientation] = useState<'portrait' | 'landscape'>('portrait')
   const [pageMargins, setPageMargins] = useState({ top: 72, right: 72, bottom: 72, left: 72 })
+
+  // Letterhead background settings
+  const [letterhead, setLetterhead] = useState<LetterheadSettings>({
+    backgroundImage: null,
+    enabled: false,
+    opacity: 100,
+  })
+  const letterheadInputRef = useRef<HTMLInputElement>(null)
 
   // Text formatting state (current selection)
   const [currentFormat, setCurrentFormat] = useState({
@@ -159,7 +165,7 @@ export default function LetterBuilder() {
   const [editorFontSize, setEditorFontSize] = useState(14)
 
   // UI state
-  const [isEditing, setIsEditing] = useState(true)
+  const [isEditing] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
   const [showShareModal, setShowShareModal] = useState(false)
@@ -168,13 +174,14 @@ export default function LetterBuilder() {
 
   // Side panel state
   const [showSidePanel, setShowSidePanel] = useState(true)
-  const [activePanelTab, setActivePanelTab] = useState<'data' | 'format' | 'page'>('data')
+  const [activePanelTab, setActivePanelTab] = useState<'data' | 'layout' | 'page'>('data')
   const [expandedSections, setExpandedSections] = useState({
     database: true,
     columns: true,
     placeholders: true,
     pageSize: true,
     margins: true,
+    letterhead: true,
   })
 
   // Placeholder dropdown
@@ -233,20 +240,32 @@ export default function LetterBuilder() {
         }
       }
 
-      // Load content
-      if (template.content) {
-        setEditorContent(template.content)
+      // Load content directly into the editor DOM (not via state to avoid cursor reset)
+      if (template.content && editorRef.current) {
+        editorRef.current.innerHTML = template.content
+        initialContentLoadedRef.current = true
       }
 
       // Load style settings
       if (template.style) {
         if (template.style.fontSize) {
           setEditorFontSize(template.style.fontSize)
-          setCurrentFormat(prev => ({ ...prev, fontSize: template.style.fontSize }))
+          setCurrentFormat(prev => ({ ...prev, fontSize: template.style.fontSize || 14 }))
         }
         if (template.style.fontFamily) {
-          setCurrentFormat(prev => ({ ...prev, fontFamily: template.style.fontFamily }))
+          setCurrentFormat(prev => ({ ...prev, fontFamily: template.style.fontFamily || 'Arial, sans-serif' }))
         }
+      }
+
+      // Load letterhead settings
+      if (template.header_footer) {
+        // Support both old format (headerImage) and new format (backgroundImage)
+        const bgImage = template.header_footer.backgroundImage || template.header_footer.headerImage || null
+        setLetterhead({
+          backgroundImage: bgImage,
+          enabled: template.header_footer.enabled ?? (template.header_footer.headerEnabled || false),
+          opacity: template.header_footer.opacity ?? 100,
+        })
       }
     }
   }, [template])
@@ -315,6 +334,11 @@ export default function LetterBuilder() {
           size: pageSize,
           orientation: pageOrientation,
           margins: pageMargins,
+        },
+        header_footer: {
+          backgroundImage: letterhead.backgroundImage,
+          enabled: letterhead.enabled,
+          opacity: letterhead.opacity,
         },
       }
 
@@ -399,7 +423,7 @@ export default function LetterBuilder() {
   }
 
   // Debounce ref for format updates
-  const formatUpdateTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  const formatUpdateTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Update current format state based on selection - debounced
   const updateCurrentFormat = useCallback(() => {
@@ -428,7 +452,7 @@ export default function LetterBuilder() {
   }, [editorFontSize])
 
   // Debounce ref for placeholder detection
-  const placeholderDetectTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  const placeholderDetectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Handle editor input - optimized to not run expensive operations on every keystroke
   const handleEditorInput = useCallback(() => {
@@ -470,25 +494,6 @@ export default function LetterBuilder() {
     }
   }, [placeholders, tableColumns])
 
-  // Save current selection for later restoration
-  const saveSelection = useCallback(() => {
-    const selection = window.getSelection()
-    if (selection && selection.rangeCount > 0) {
-      savedSelectionRef.current = selection.getRangeAt(0).cloneRange()
-    }
-  }, [])
-
-  // Restore saved selection
-  const restoreSelection = useCallback(() => {
-    if (savedSelectionRef.current) {
-      const selection = window.getSelection()
-      if (selection) {
-        selection.removeAllRanges()
-        selection.addRange(savedSelectionRef.current)
-      }
-    }
-  }, [])
-
   // Handle @ key for placeholder insertion
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === '@' && tableColumns.length > 0) {
@@ -518,38 +523,62 @@ export default function LetterBuilder() {
     if (!editor) return
 
     // Create professional-looking placeholder element
-    // Format: [Field Name] with bold styling - matching professional document templates
     const displayName = columnName.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())
-    const placeholderHTML = `<span class="placeholder-tag" contenteditable="false" data-placeholder="${columnName}" style="font-weight: 600; color: inherit; font-family: inherit; font-size: inherit; cursor: default; user-select: none;">[${displayName}]</span>`
+
+    // Create the placeholder span element
+    const placeholderSpan = document.createElement('span')
+    placeholderSpan.className = 'placeholder-tag'
+    placeholderSpan.contentEditable = 'false'
+    placeholderSpan.dataset.placeholder = columnName
+    placeholderSpan.style.cssText = 'font-weight: 600; color: inherit; font-family: inherit; font-size: inherit; cursor: default; user-select: none;'
+    placeholderSpan.textContent = `[${displayName}]`
+
+    // Create a text node with a regular space for cursor positioning after
+    const spaceAfter = document.createTextNode('\u00A0') // non-breaking space
 
     // Focus the editor first
     editor.focus()
 
-    // If we have a saved selection (from @ key or toolbar button), restore it
+    const selection = window.getSelection()
+    if (!selection) return
+
+    let range: Range
+
+    // Determine where to insert
     if (savedSelectionRef.current) {
-      const selection = window.getSelection()
-      if (selection) {
-        selection.removeAllRanges()
-        selection.addRange(savedSelectionRef.current)
-      }
-      document.execCommand('insertHTML', false, placeholderHTML)
+      // Restore saved selection (from @ key or toolbar button)
+      selection.removeAllRanges()
+      selection.addRange(savedSelectionRef.current)
+      range = savedSelectionRef.current
       savedSelectionRef.current = null
-    } else if (fromSidePanel) {
-      // From side panel with no saved selection - insert at end
-      const selection = window.getSelection()
-      if (selection) {
-        // Move cursor to end of editor content
-        const range = document.createRange()
-        range.selectNodeContents(editor)
-        range.collapse(false) // collapse to end
-        selection.removeAllRanges()
-        selection.addRange(range)
-      }
-      document.execCommand('insertHTML', false, placeholderHTML)
+    } else if (fromSidePanel || selection.rangeCount === 0) {
+      // From side panel or no selection - insert at end
+      range = document.createRange()
+      range.selectNodeContents(editor)
+      range.collapse(false)
+      selection.removeAllRanges()
+      selection.addRange(range)
     } else {
-      // Regular insert at current cursor position
-      document.execCommand('insertHTML', false, placeholderHTML)
+      range = selection.getRangeAt(0)
     }
+
+    // Delete any selected content first
+    if (!range.collapsed) {
+      range.deleteContents()
+    }
+
+    // Insert the placeholder and space using DOM manipulation
+    range.insertNode(spaceAfter)
+    range.insertNode(placeholderSpan)
+
+    // Position cursor after the space
+    const newRange = document.createRange()
+    newRange.setStartAfter(spaceAfter)
+    newRange.collapse(true)
+    selection.removeAllRanges()
+    selection.addRange(newRange)
+
+    editor.focus()
 
     setShowPlaceholderDropdown(false)
     setHasUnsavedChanges(true)
@@ -605,6 +634,51 @@ export default function LetterBuilder() {
   // Remove placeholder
   const removePlaceholder = (name: string) => {
     setPlaceholders(placeholders.filter((p) => p.name !== name))
+    setHasUnsavedChanges(true)
+  }
+
+  // Handle letterhead background image upload
+  const handleLetterheadUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    // Validate file type
+    if (!file.type.startsWith('image/')) {
+      alert('Please select an image file')
+      return
+    }
+
+    // Validate file size (max 10MB for full-page background)
+    if (file.size > 10 * 1024 * 1024) {
+      alert('Image size should be less than 10MB')
+      return
+    }
+
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      const base64 = event.target?.result as string
+      setLetterhead(prev => ({
+        ...prev,
+        backgroundImage: base64,
+        enabled: true,
+      }))
+      setHasUnsavedChanges(true)
+    }
+    reader.readAsDataURL(file)
+
+    // Reset input
+    if (letterheadInputRef.current) {
+      letterheadInputRef.current.value = ''
+    }
+  }
+
+  // Remove letterhead background image
+  const removeLetterhead = () => {
+    setLetterhead(prev => ({
+      ...prev,
+      backgroundImage: null,
+      enabled: false,
+    }))
     setHasUnsavedChanges(true)
   }
 
@@ -1023,7 +1097,7 @@ export default function LetterBuilder() {
             <DroppableEditor id="document-editor">
               <div
                 ref={documentRef}
-                className="bg-white shadow-lg"
+                className="bg-white shadow-lg relative"
                 style={{
                   width: `${pageDimensions.width * (zoom / 100)}px`,
                   minHeight: `${pageDimensions.height * (zoom / 100)}px`,
@@ -1031,6 +1105,22 @@ export default function LetterBuilder() {
                   transformOrigin: 'top center',
                 }}
               >
+                {/* Letterhead Background Image */}
+                {letterhead.enabled && letterhead.backgroundImage && (
+                  <div
+                    className="absolute inset-0 pointer-events-none"
+                    style={{
+                      opacity: letterhead.opacity / 100,
+                    }}
+                  >
+                    <img
+                      src={letterhead.backgroundImage}
+                      alt="Letterhead Background"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
+
                 {/* Page Content */}
                 <div
                   ref={editorRef}
@@ -1039,14 +1129,14 @@ export default function LetterBuilder() {
                   onInput={handleEditorInput}
                   onKeyDown={handleKeyDown}
                   onSelect={updateCurrentFormat}
-                  className="outline-none min-h-full leading-relaxed"
+                  className="outline-none leading-relaxed relative z-10"
                   style={{
                     padding: `${pageMargins.top * (zoom / 100)}px ${pageMargins.right * (zoom / 100)}px ${pageMargins.bottom * (zoom / 100)}px ${pageMargins.left * (zoom / 100)}px`,
                     fontFamily: 'Arial, sans-serif',
                     fontSize: `${editorFontSize}px`,
                     lineHeight: 1.75,
+                    minHeight: `${pageDimensions.height * (zoom / 100)}px`,
                   }}
-                  dangerouslySetInnerHTML={editorContent ? { __html: editorContent } : undefined}
                 />
               </div>
             </DroppableEditor>
@@ -1059,6 +1149,7 @@ export default function LetterBuilder() {
               <div className="flex border-b border-gray-200 bg-gray-50">
                 {[
                   { id: 'data', label: 'Data', icon: Database },
+                  { id: 'layout', label: 'Layout', icon: Layout },
                   { id: 'page', label: 'Page', icon: FileType },
                 ].map(tab => (
                   <button
@@ -1240,6 +1331,116 @@ export default function LetterBuilder() {
                         )}
                       </div>
                     )}
+                  </div>
+                )}
+
+                {/* Layout Tab */}
+                {activePanelTab === 'layout' && (
+                  <div className="space-y-4">
+                    {/* Letterhead Background Section */}
+                    <div>
+                      <button
+                        onClick={() => toggleSection('letterhead')}
+                        className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-2"
+                      >
+                        <span className="flex items-center gap-2">
+                          <ImageIcon className="w-4 h-4 text-gray-500" />
+                          Letterhead Background
+                        </span>
+                        {expandedSections.letterhead ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                      </button>
+
+                      {expandedSections.letterhead && (
+                        <div className="space-y-3">
+                          {/* Letterhead Image Preview/Upload */}
+                          {letterhead.backgroundImage ? (
+                            <div className="relative">
+                              <img
+                                src={letterhead.backgroundImage}
+                                alt="Letterhead"
+                                className="w-full h-auto rounded-lg border border-gray-200 object-contain"
+                                style={{ maxHeight: '200px' }}
+                              />
+                              <button
+                                onClick={removeLetterhead}
+                                className="absolute top-1 right-1 p-1 bg-red-500 text-white rounded-full hover:bg-red-600 transition-colors"
+                                title="Remove letterhead"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              onClick={() => letterheadInputRef.current?.click()}
+                              className="w-full flex flex-col items-center justify-center gap-2 p-6 border-2 border-dashed border-gray-300 rounded-lg hover:border-blue-400 hover:bg-blue-50/50 transition-colors"
+                            >
+                              <Upload className="w-8 h-8 text-gray-400" />
+                              <span className="text-sm font-medium text-gray-600">Upload Letterhead</span>
+                              <span className="text-xs text-gray-400">Full page background image</span>
+                              <span className="text-xs text-gray-400">PNG, JPG up to 10MB</span>
+                            </button>
+                          )}
+                          <input
+                            ref={letterheadInputRef}
+                            type="file"
+                            accept="image/*"
+                            onChange={handleLetterheadUpload}
+                            className="hidden"
+                          />
+
+                          {/* Letterhead Settings */}
+                          {letterhead.backgroundImage && (
+                            <>
+                              <div className="flex items-center justify-between">
+                                <label className="text-xs text-gray-600">Enable letterhead</label>
+                                <button
+                                  onClick={() => {
+                                    setLetterhead(prev => ({ ...prev, enabled: !prev.enabled }))
+                                    setHasUnsavedChanges(true)
+                                  }}
+                                  className={clsx(
+                                    'relative w-10 h-5 rounded-full transition-colors',
+                                    letterhead.enabled ? 'bg-blue-500' : 'bg-gray-300'
+                                  )}
+                                >
+                                  <span
+                                    className={clsx(
+                                      'absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform',
+                                      letterhead.enabled ? 'translate-x-5' : 'translate-x-0.5'
+                                    )}
+                                  />
+                                </button>
+                              </div>
+
+                              <div>
+                                <label className="block text-xs text-gray-600 mb-1">Background opacity (%)</label>
+                                <div className="flex items-center gap-2">
+                                  <input
+                                    type="range"
+                                    value={letterhead.opacity}
+                                    onChange={(e) => {
+                                      setLetterhead(prev => ({ ...prev, opacity: Number(e.target.value) }))
+                                      setHasUnsavedChanges(true)
+                                    }}
+                                    min={10}
+                                    max={100}
+                                    className="flex-1"
+                                  />
+                                  <span className="text-xs text-gray-600 w-8 text-right">{letterhead.opacity}%</span>
+                                </div>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Info text */}
+                    <div className="p-3 bg-blue-50 rounded-lg">
+                      <p className="text-xs text-blue-700">
+                        Upload your letterhead design as a full-page background image. The image will cover the entire letter and your content will appear on top.
+                      </p>
+                    </div>
                   </div>
                 )}
 

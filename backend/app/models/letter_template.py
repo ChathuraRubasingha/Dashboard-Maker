@@ -68,6 +68,19 @@ class LetterTemplate(Base):
         "margins": {"top": 40, "right": 40, "bottom": 40, "left": 40}
     })
 
+    # Header/Footer settings for letterhead
+    # Format: {
+    #   headerImage: "base64...",
+    #   headerHeight: 100,
+    #   headerEnabled: true,
+    #   footerImage: "base64...",
+    #   footerHeight: 80,
+    #   footerEnabled: true,
+    #   showHeaderOnFirstPageOnly: false,
+    #   showFooterOnFirstPageOnly: false
+    # }
+    header_footer = Column(JSON, default=None, nullable=True)
+
     # Metadata
     is_archived = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

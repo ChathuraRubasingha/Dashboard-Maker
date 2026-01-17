@@ -864,6 +864,22 @@ export interface LetterPageSettings {
   margins: LetterPageMargins
 }
 
+export interface LetterHeaderFooter {
+  // New single background image format
+  backgroundImage?: string | null  // Base64 or URL - full page background
+  enabled?: boolean
+  opacity?: number  // 0-100, allows content to be visible over the background
+  // Legacy separate header/footer format (for backward compatibility)
+  headerImage?: string | null  // Base64 or URL
+  headerHeight?: number
+  headerEnabled?: boolean
+  footerImage?: string | null
+  footerHeight?: number
+  footerEnabled?: boolean
+  showHeaderOnFirstPageOnly?: boolean
+  showFooterOnFirstPageOnly?: boolean
+}
+
 export interface LetterTemplate {
   id: number
   name: string
@@ -875,6 +891,7 @@ export interface LetterTemplate {
   table_name: string | null
   placeholders: LetterPlaceholder[]
   page_settings: LetterPageSettings
+  header_footer?: LetterHeaderFooter | null
   is_archived: boolean
   created_at: string
   updated_at: string | null
@@ -901,6 +918,7 @@ export interface LetterTemplateCreate {
   table_name?: string
   placeholders?: LetterPlaceholder[]
   page_settings?: LetterPageSettings
+  header_footer?: LetterHeaderFooter
 }
 
 export interface LetterTemplateUpdate {
@@ -913,6 +931,7 @@ export interface LetterTemplateUpdate {
   table_name?: string
   placeholders?: LetterPlaceholder[]
   page_settings?: LetterPageSettings
+  header_footer?: LetterHeaderFooter
   is_archived?: boolean
 }
 
