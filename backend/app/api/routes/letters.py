@@ -175,9 +175,15 @@ async def generate_letters(
     _: str = Depends(verify_api_key)
 ):
     """Generate letters (single or bulk)."""
-    service = LetterService(db)
-    result = await service.generate_letters(data)
-    return result
+    try:
+        service = LetterService(db)
+        result = await service.generate_letters(data)
+        return result
+    except Exception as e:
+        import traceback
+        print(f"Error generating letters: {e}")
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.get("/generate/{job_id}/download")
@@ -187,16 +193,26 @@ async def download_generated_letters(
     _: str = Depends(verify_api_key)
 ):
     """Download generated letters (PDF or ZIP for bulk)."""
-    service = LetterService(db)
-    file_data, filename, content_type = await service.get_generated_file(job_id)
+    try:
+        service = LetterService(db)
+        result = await service.get_generated_file(job_id)
 
-    if file_data is None:
-        raise HTTPException(status_code=404, detail="Generated file not found or expired")
+        if result is None:
+            raise HTTPException(status_code=404, detail="Generated file not found or expired")
 
-    return StreamingResponse(
-        BytesIO(file_data),
-        media_type=content_type,
-        headers={
-            "Content-Disposition": f'attachment; filename="{filename}"'
-        }
-    )
+        file_data, filename, content_type = result
+
+        return StreamingResponse(
+            BytesIO(file_data),
+            media_type=content_type,
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"'
+            }
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        print(f"Error downloading generated file: {e}")
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=str(e))

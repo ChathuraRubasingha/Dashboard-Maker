@@ -362,6 +362,17 @@ class LetterService:
                 message="Template not found",
             )
 
+        # Check if database is configured
+        if not template.database_id:
+            return LetterGenerateResponse(
+                success=False,
+                message="No database configured for this template. Please select a data source in the Letter Builder.",
+            )
+
+        print(f"Generating letters - database_id: {template.database_id}, table_id: {template.table_id}")
+        print(f"Template placeholders: {template.placeholders}")
+        print(f"Template content length: {len(template.content or '')}")
+
         # Prepare global manual values
         global_values = {}
         if data.global_values:
@@ -501,47 +512,73 @@ class LetterService:
     async def _fetch_employee_data(
         self,
         database_id: int,
-        table_id: int,
+        table_id: Optional[int],
         id_column: str,
         employee_id: str
     ) -> Optional[Dict[str, Any]]:
-        """Fetch employee data from Metabase."""
+        """Fetch employee data from Metabase.
+
+        If table_id is provided, uses that specific table.
+        Otherwise, finds the table containing the id_column.
+        """
         try:
             # Get table name from metadata
             metadata = await self.metabase.get_database_metadata(database_id)
             tables = metadata.get('tables', [])
             table_name = None
 
-            for table in tables:
-                if table.get('id') == table_id:
-                    table_name = table.get('name')
-                    break
+            if table_id:
+                # Use specific table
+                for table in tables:
+                    if table.get('id') == table_id:
+                        table_name = table.get('name')
+                        break
+            else:
+                # Find table containing the id_column
+                for table in tables:
+                    fields = table.get('fields', [])
+                    for field in fields:
+                        if field.get('name') == id_column:
+                            table_name = table.get('name')
+                            break
+                    if table_name:
+                        break
 
             if not table_name:
+                print(f"Could not find table with column: {id_column}")
                 return None
+
+            print(f"Querying table: {table_name}, id_column: {id_column}, employee_id: {employee_id}")
 
             # Execute query to fetch employee data
             # Try numeric first, then string
             try:
                 emp_id_value = int(employee_id)
-                query = f"SELECT * FROM {table_name} WHERE {id_column} = {emp_id_value} LIMIT 1"
+                query = f'SELECT * FROM "{table_name}" WHERE "{id_column}" = {emp_id_value} LIMIT 1'
             except ValueError:
-                query = f"SELECT * FROM {table_name} WHERE {id_column} = '{employee_id}' LIMIT 1"
+                query = f"SELECT * FROM \"{table_name}\" WHERE \"{id_column}\" = '{employee_id}' LIMIT 1"
 
+            print(f"Executing query: {query}")
             result = await self.metabase.execute_native_query(database_id, query)
 
             if result and 'data' in result:
                 rows = result['data'].get('rows', [])
                 cols = result['data'].get('cols', [])
 
+                print(f"Query result - rows: {len(rows)}, cols: {len(cols)}")
+
                 if rows and cols:
                     # Convert to dict
                     column_names = [c.get('name', f'col_{i}') for i, c in enumerate(cols)]
-                    return dict(zip(column_names, rows[0]))
+                    data = dict(zip(column_names, rows[0]))
+                    print(f"Employee data keys: {list(data.keys())}")
+                    return data
 
             return None
         except Exception as e:
+            import traceback
             print(f"Error fetching employee data: {e}")
+            print(traceback.format_exc())
             return None
 
     def _replace_placeholders(
@@ -551,26 +588,62 @@ class LetterService:
         employee_data: Dict[str, Any],
         manual_values: Dict[str, str]
     ) -> str:
-        """Replace placeholders in content with actual values."""
+        """Replace placeholders in content with actual values.
+
+        Supports multiple placeholder formats:
+        1. @{name} - original format
+        2. <span data-placeholder="name">[Display Name]</span> - HTML format from editor
+        3. [Display Name] - simplified display format
+        """
+        import re
         result = content
+
+        print(f"_replace_placeholders called with {len(placeholders)} placeholders")
+        print(f"Employee data keys: {list(employee_data.keys())}")
+        print(f"Manual values: {manual_values}")
 
         for placeholder in placeholders:
             name = placeholder.get('name', '')
             p_type = placeholder.get('type', 'database')
             column = placeholder.get('column', name)
 
-            pattern = f"@{{{name}}}"
-
+            # Get the value based on placeholder type
             if p_type == 'database':
-                # Get value from employee data
-                value = employee_data.get(column, '')
+                # Try column name first, then placeholder name
+                value = employee_data.get(column)
+                if value is None:
+                    value = employee_data.get(name)
                 if value is None:
                     value = ''
-                result = result.replace(pattern, str(value))
+                value = str(value)
+                print(f"Placeholder '{name}' (column: {column}) -> database value: '{value}'")
             else:
-                # Get value from manual values
                 value = manual_values.get(name, '')
-                result = result.replace(pattern, str(value))
+                print(f"Placeholder '{name}' -> manual value: '{value}'")
+
+            # Pattern 1: @{name} format
+            pattern1 = f"@{{{name}}}"
+            if pattern1 in result:
+                print(f"  Replacing pattern1: {pattern1}")
+                result = result.replace(pattern1, value)
+
+            # Pattern 2: HTML span with data-placeholder attribute
+            # Match: <span ... data-placeholder="name" ...>[any text]</span>
+            # Use a more flexible regex that handles various attribute orders and styles
+            html_pattern = re.compile(
+                rf'<span[^>]*\bdata-placeholder\s*=\s*["\']?{re.escape(name)}["\']?[^>]*>.*?</span>',
+                re.IGNORECASE | re.DOTALL
+            )
+            if html_pattern.search(result):
+                print(f"  Replacing pattern2 (HTML span) for: {name}")
+                result = html_pattern.sub(value, result)
+
+            # Pattern 3: [Display Name] format (convert name to display format)
+            display_name = name.replace('_', ' ').title()
+            pattern3 = f"[{display_name}]"
+            if pattern3 in result:
+                print(f"  Replacing pattern3: {pattern3}")
+                result = result.replace(pattern3, value)
 
         return result
 
@@ -584,10 +657,16 @@ class LetterService:
         manual_values: Dict[str, str],
     ) -> bytes:
         """Generate a PDF letter."""
+        print(f"=== _generate_pdf called ===")
+        print(f"Original content (first 500 chars): {content[:500] if content else 'EMPTY'}")
+        print(f"Placeholders: {placeholders}")
+        print(f"Employee data: {employee_data}")
+
         # Replace placeholders
         final_content = self._replace_placeholders(
             content, placeholders, employee_data, manual_values
         )
+        print(f"After placeholder replacement (first 500 chars): {final_content[:500] if final_content else 'EMPTY'}")
 
         # Get page size
         page_size_map = {
@@ -652,18 +731,132 @@ class LetterService:
         # Build story (content)
         story = []
 
+        # Convert HTML content to ReportLab-compatible format
+        processed_content = self._html_to_reportlab(final_content)
+        print(f"Processed content for PDF: {processed_content[:500]}...")
+
         # Split content by paragraphs and add to story
-        paragraphs = final_content.split('\n')
+        paragraphs = processed_content.split('\n')
         for para in paragraphs:
             if para.strip():
-                # Escape HTML special characters
-                para = para.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
-                story.append(Paragraph(para, para_style))
+                try:
+                    # Try to create paragraph - if it fails due to HTML issues, escape it
+                    story.append(Paragraph(para, para_style))
+                except Exception as e:
+                    print(f"Warning: Paragraph parsing failed for: {para[:100]}... Error: {e}")
+                    # Escape any remaining HTML and try again
+                    safe_para = para.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+                    story.append(Paragraph(safe_para, para_style))
             else:
                 story.append(Spacer(1, style.get('fontSize', 12) * 0.5))
 
         # Build PDF
-        doc.build(story)
+        try:
+            doc.build(story)
+        except Exception as e:
+            print(f"Error building PDF: {e}")
+            import traceback
+            print(traceback.format_exc())
+            raise
+
         buffer.seek(0)
 
         return buffer.getvalue()
+
+    def _html_to_reportlab(self, html_content: str) -> str:
+        """Convert HTML content from the editor to ReportLab-compatible format.
+
+        ReportLab's Paragraph supports limited HTML:
+        - <b>, <i>, <u>, <strike> for formatting
+        - <br/> for line breaks
+        - <font> for font attributes
+        """
+        import re
+        from html import unescape
+
+        result = html_content
+
+        # First, handle any remaining placeholder spans that weren't replaced
+        # These show up as <span class="placeholder-tag" ... data-placeholder="name">[Display Name]</span>
+        # Extract just the display name text from these
+        placeholder_span_pattern = re.compile(
+            r'<span[^>]*class=["\']?placeholder-tag["\']?[^>]*>\s*\[([^\]]+)\]\s*</span>',
+            re.IGNORECASE | re.DOTALL
+        )
+        result = placeholder_span_pattern.sub(r'[\1]', result)
+
+        # Also handle any span with data-placeholder that wasn't replaced
+        # Replace with empty string or placeholder indicator
+        data_placeholder_pattern = re.compile(
+            r'<span[^>]*data-placeholder=["\'][^"\']+["\'][^>]*>.*?</span>',
+            re.IGNORECASE | re.DOTALL
+        )
+        result = data_placeholder_pattern.sub('[N/A]', result)
+
+        # First, unescape HTML entities
+        result = unescape(result)
+
+        # Replace &nbsp; with regular space
+        result = result.replace('&nbsp;', ' ')
+        result = result.replace('\u00a0', ' ')  # Non-breaking space unicode
+
+        # Convert <br> and <br/> to newlines
+        result = re.sub(r'<br\s*/?>', '\n', result, flags=re.IGNORECASE)
+
+        # Convert <div> blocks to paragraphs (add newline before/after)
+        result = re.sub(r'<div[^>]*>', '\n', result, flags=re.IGNORECASE)
+        result = re.sub(r'</div>', '\n', result, flags=re.IGNORECASE)
+
+        # Convert <p> blocks to paragraphs
+        result = re.sub(r'<p[^>]*>', '\n', result, flags=re.IGNORECASE)
+        result = re.sub(r'</p>', '\n', result, flags=re.IGNORECASE)
+
+        # Handle lists - convert to simple text format
+        result = re.sub(r'<ul[^>]*>', '\n', result, flags=re.IGNORECASE)
+        result = re.sub(r'</ul>', '\n', result, flags=re.IGNORECASE)
+        result = re.sub(r'<ol[^>]*>', '\n', result, flags=re.IGNORECASE)
+        result = re.sub(r'</ol>', '\n', result, flags=re.IGNORECASE)
+        result = re.sub(r'<li[^>]*>', '• ', result, flags=re.IGNORECASE)
+        result = re.sub(r'</li>', '\n', result, flags=re.IGNORECASE)
+
+        # Convert common formatting tags to ReportLab format
+        # Bold: <strong> or <b> -> <b>
+        result = re.sub(r'<strong[^>]*>', '<b>', result, flags=re.IGNORECASE)
+        result = re.sub(r'</strong>', '</b>', result, flags=re.IGNORECASE)
+
+        # Italic: <em> -> <i>
+        result = re.sub(r'<em[^>]*>', '<i>', result, flags=re.IGNORECASE)
+        result = re.sub(r'</em>', '</i>', result, flags=re.IGNORECASE)
+
+        # Underline stays as <u>
+        result = re.sub(r'<u[^>]*>', '<u>', result, flags=re.IGNORECASE)
+
+        # Strikethrough: <s>, <del>, <strike> -> <strike>
+        result = re.sub(r'<(s|del)[^>]*>', '<strike>', result, flags=re.IGNORECASE)
+        result = re.sub(r'</(s|del)>', '</strike>', result, flags=re.IGNORECASE)
+
+        # Remove span tags with styles (keeping content) - these are styling spans
+        result = re.sub(r'<span[^>]*>', '', result, flags=re.IGNORECASE)
+        result = re.sub(r'</span>', '', result, flags=re.IGNORECASE)
+
+        # Remove any remaining HTML tags we don't support
+        # Keep: b, i, u, strike, br, font
+        def remove_unsupported_tags(match):
+            tag = match.group(1).lower()
+            if tag in ['b', 'i', 'u', 'strike', 'br', 'font', '/b', '/i', '/u', '/strike', '/font']:
+                return match.group(0)
+            return ''
+
+        result = re.sub(r'<(/?\w+)[^>]*>', remove_unsupported_tags, result)
+
+        # Clean up multiple consecutive newlines
+        result = re.sub(r'\n{3,}', '\n\n', result)
+
+        # Trim leading/trailing whitespace from lines but preserve paragraph breaks
+        lines = result.split('\n')
+        result = '\n'.join(line.strip() for line in lines)
+
+        # Final cleanup - remove leading/trailing newlines
+        result = result.strip()
+
+        return result

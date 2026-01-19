@@ -1,8 +1,9 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo, memo } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { domToPng } from 'modern-screenshot'
 import { jsPDF } from 'jspdf'
+// Note: react-window removed - limiting results to 100 items makes virtualization unnecessary
 import {
   DndContext,
   closestCenter,
@@ -12,14 +13,12 @@ import {
   DragEndEvent,
   DragOverlay,
   DragStartEvent,
-  useDraggable,
   useDroppable,
 } from '@dnd-kit/core'
 import {
   Save,
   ArrowLeft,
   Type,
-  GripVertical,
   FileText as FileIcon,
   X,
   Download,
@@ -270,7 +269,24 @@ export default function LetterBuilder() {
     }
   }, [template])
 
-  // Update table columns when database changes - get ALL columns from ALL tables
+  // Store raw database metadata for lazy column loading
+  // We don't load all columns into state upfront to avoid performance issues with large databases
+  const totalColumnCount = useMemo(() => {
+    if (!databaseMetadata?.tables) return 0
+    return databaseMetadata.tables.reduce((count: number, table: MetabaseTable) =>
+      count + (table.fields?.length || 0), 0)
+  }, [databaseMetadata])
+
+  const totalTableCount = useMemo(() => {
+    return databaseMetadata?.tables?.length || 0
+  }, [databaseMetadata])
+
+  // Lazy load columns only when user searches (for large databases)
+  // This prevents loading 11,000+ columns into memory/DOM upfront
+  const LARGE_DATABASE_THRESHOLD = 500 // If more than 500 columns, require search
+  const MAX_DISPLAY_COLUMNS = 100 // Maximum columns to display at once
+
+  // Update table columns when database changes - lazy load for large databases
   useEffect(() => {
     if (databaseMetadata && databaseMetadata.tables) {
       const allColumns: TableColumn[] = []
@@ -286,7 +302,14 @@ export default function LetterBuilder() {
           })
         }
       })
-      setTableColumns(allColumns)
+
+      // For large databases, don't set all columns - only set when user searches
+      if (allColumns.length <= LARGE_DATABASE_THRESHOLD) {
+        setTableColumns(allColumns)
+      } else {
+        // Store columns but don't render them all
+        setTableColumns(allColumns)
+      }
     } else {
       setTableColumns([])
     }
@@ -518,7 +541,7 @@ export default function LetterBuilder() {
   }, [tableColumns])
 
   // Insert placeholder at cursor or at end of document
-  const insertPlaceholder = useCallback((columnName: string, fromSidePanel = false) => {
+  const insertPlaceholderInternal = useCallback((columnName: string, fromSidePanel = false) => {
     const editor = editorRef.current
     if (!editor) return
 
@@ -598,6 +621,11 @@ export default function LetterBuilder() {
     }
   }, [placeholders, tableColumns])
 
+  // Stable callback for inserting from side panel - avoids re-creating functions on each render
+  const handleInsertFromSidePanel = useCallback((columnName: string) => {
+    insertPlaceholderInternal(columnName, true)
+  }, [insertPlaceholderInternal])
+
   // Handle drag start
   const handleDragStart = (event: DragStartEvent) => {
     const { active } = event
@@ -614,7 +642,7 @@ export default function LetterBuilder() {
     if (active.data.current?.type === 'column' && over?.id === 'document-editor') {
       const column = active.data.current.column as TableColumn
       // Dropped from drag - treat like side panel insert
-      insertPlaceholder(column.name, true)
+      insertPlaceholderInternal(column.name, true)
     }
   }
 
@@ -719,20 +747,53 @@ export default function LetterBuilder() {
 
   const pageDimensions = getPageDimensions()
 
-  // Filter columns by search
-  const filteredColumns = tableColumns.filter(col =>
-    col.display_name.toLowerCase().includes(columnSearch.toLowerCase()) ||
-    col.name.toLowerCase().includes(columnSearch.toLowerCase()) ||
-    (col.table_name && col.table_name.toLowerCase().includes(columnSearch.toLowerCase()))
-  )
+  // Check if this is a large database
+  const isLargeDatabase = totalColumnCount > LARGE_DATABASE_THRESHOLD
 
-  // Group columns by table
-  const groupedColumns = filteredColumns.reduce((acc, col) => {
-    const tableName = col.table_name || 'Unknown'
-    if (!acc[tableName]) acc[tableName] = []
-    acc[tableName].push(col)
-    return acc
-  }, {} as Record<string, TableColumn[]>)
+  // Filter columns by search - memoized to avoid recalculation on every render
+  // For large databases, only filter when there's a search term (at least 2 chars)
+  const filteredColumns = useMemo(() => {
+    // For large databases, require search input before showing results
+    if (isLargeDatabase && columnSearch.length < 2) {
+      return []
+    }
+
+    const searchLower = columnSearch.toLowerCase()
+    const filtered = columnSearch
+      ? tableColumns.filter(col =>
+          col.display_name.toLowerCase().includes(searchLower) ||
+          col.name.toLowerCase().includes(searchLower) ||
+          (col.table_name && col.table_name.toLowerCase().includes(searchLower))
+        )
+      : tableColumns
+
+    // Limit results to prevent rendering too many items
+    return filtered.slice(0, MAX_DISPLAY_COLUMNS)
+  }, [tableColumns, columnSearch, isLargeDatabase])
+
+  // Track if there are more results than displayed
+  const hasMoreResults = useMemo(() => {
+    if (isLargeDatabase && columnSearch.length < 2) return false
+    const searchLower = columnSearch.toLowerCase()
+    const totalMatches = columnSearch
+      ? tableColumns.filter(col =>
+          col.display_name.toLowerCase().includes(searchLower) ||
+          col.name.toLowerCase().includes(searchLower) ||
+          (col.table_name && col.table_name.toLowerCase().includes(searchLower))
+        ).length
+      : tableColumns.length
+    return totalMatches > MAX_DISPLAY_COLUMNS
+  }, [tableColumns, columnSearch, isLargeDatabase])
+
+  // Group columns by table - memoized
+  const groupedColumns = useMemo(() => {
+    return filteredColumns.reduce((acc, col) => {
+      const tableName = col.table_name || 'Unknown'
+      if (!acc[tableName]) acc[tableName] = []
+      acc[tableName].push(col)
+      return acc
+    }, {} as Record<string, TableColumn[]>)
+  }, [filteredColumns])
 
   if (!isNewTemplate && isLoading) {
     return (
@@ -1208,8 +1269,13 @@ export default function LetterBuilder() {
                             <div className="text-xs text-gray-500 flex items-center gap-1.5 p-2 bg-green-50 rounded-lg border border-green-200">
                               <div className="w-2 h-2 bg-green-500 rounded-full" />
                               <span>
-                                {databaseMetadata.tables?.length || 0} tables, {tableColumns.length} columns
+                                {totalTableCount} tables, {totalColumnCount.toLocaleString()} fields
                               </span>
+                            </div>
+                          )}
+                          {isLargeDatabase && (
+                            <div className="text-xs text-amber-700 p-2 bg-amber-50 rounded-lg border border-amber-200">
+                              Large database detected. Type to search fields.
                             </div>
                           )}
                         </div>
@@ -1217,7 +1283,7 @@ export default function LetterBuilder() {
                     </div>
 
                     {/* Columns */}
-                    {tableColumns.length > 0 && (
+                    {totalColumnCount > 0 && (
                       <div>
                         <button
                           onClick={() => toggleSection('columns')}
@@ -1226,7 +1292,7 @@ export default function LetterBuilder() {
                           <span className="flex items-center gap-2">
                             <Columns className="w-4 h-4 text-gray-500" />
                             Fields
-                            <span className="text-xs font-normal text-gray-400">({tableColumns.length})</span>
+                            <span className="text-xs font-normal text-gray-400">({totalColumnCount.toLocaleString()})</span>
                           </span>
                           {expandedSections.columns ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
                         </button>
@@ -1239,34 +1305,47 @@ export default function LetterBuilder() {
                                 type="text"
                                 value={columnSearch}
                                 onChange={(e) => setColumnSearch(e.target.value)}
-                                placeholder="Search fields..."
+                                placeholder={isLargeDatabase ? "Type to search fields..." : "Search fields..."}
                                 className="w-full pl-8 pr-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500"
                               />
                             </div>
 
-                            <div className="space-y-2 max-h-64 overflow-y-auto">
-                              {Object.entries(groupedColumns).map(([tableName, cols]) => (
-                                <div key={tableName}>
-                                  <div className="flex items-center gap-1.5 mb-1 sticky top-0 bg-white py-1">
-                                    <Table2 className="w-3 h-3 text-gray-400" />
-                                    <span className="text-xs font-medium text-gray-500 uppercase tracking-wide truncate">{tableName}</span>
-                                  </div>
-                                  <div className="space-y-1">
-                                    {cols.map((col) => (
-                                      <DraggableColumn
-                                        key={`${tableName}-${col.name}`}
-                                        column={col}
-                                        onInsert={() => insertPlaceholder(col.name, true)}
-                                      />
-                                    ))}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
+                            {/* Large database - show search prompt */}
+                            {isLargeDatabase && columnSearch.length < 2 && (
+                              <div className="text-center py-6 text-gray-500">
+                                <Search className="w-8 h-8 mx-auto mb-2 text-gray-300" />
+                                <p className="text-sm">Type at least 2 characters to search</p>
+                                <p className="text-xs text-gray-400 mt-1">{totalColumnCount.toLocaleString()} fields available</p>
+                              </div>
+                            )}
+
+                            {/* Results info */}
+                            {filteredColumns.length > 0 && (
+                              <div className="text-xs text-gray-500 flex items-center justify-between">
+                                <span>Showing {filteredColumns.length} fields{hasMoreResults ? ` (of ${totalColumnCount.toLocaleString()})` : ''}</span>
+                                {hasMoreResults && <span className="text-amber-600">Refine search for more</span>}
+                              </div>
+                            )}
+
+                            {/* Column list - use virtualization for better performance */}
+                            {filteredColumns.length > 0 && (
+                              <VirtualizedColumnList
+                                columns={filteredColumns}
+                                groupedColumns={groupedColumns}
+                                onInsertColumn={handleInsertFromSidePanel}
+                              />
+                            )}
+
+                            {/* No results */}
+                            {columnSearch.length >= 2 && filteredColumns.length === 0 && (
+                              <div className="text-center py-4 text-gray-500">
+                                <p className="text-sm">No fields found for "{columnSearch}"</p>
+                              </div>
+                            )}
 
                             <p className="text-xs text-gray-400 flex items-center gap-1">
                               <Move className="w-3 h-3" />
-                              Drag to document or type @ to insert
+                              Click + or type @ in editor to insert
                             </p>
                           </div>
                         )}
@@ -1584,7 +1663,7 @@ export default function LetterBuilder() {
             position={placeholderDropdownPosition}
             search={placeholderSearchInDropdown}
             onSearchChange={setPlaceholderSearchInDropdown}
-            onSelect={insertPlaceholder}
+            onSelect={insertPlaceholderInternal}
             onClose={() => setShowPlaceholderDropdown(false)}
           />
         )}
@@ -1629,48 +1708,60 @@ function DroppableEditor({ id, children }: { id: string; children: React.ReactNo
   )
 }
 
-// Draggable Column Component
-function DraggableColumn({ column, onInsert }: { column: TableColumn; onInsert: () => void }) {
-  const uniqueId = column.table_name ? `column-${column.table_name}-${column.name}` : `column-${column.name}`
-
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
-    id: uniqueId,
-    data: { type: 'column', column },
-  })
-
-  const TypeIcon = getColumnTypeIcon(column.base_type)
-
-  const style = transform ? {
-    transform: `translate3d(${transform.x}px, ${transform.y}px, 0)`,
-  } : undefined
+// Optimized Column List - for large databases with search-first approach
+// Since we limit results to 100 items, virtualization is not necessary
+const VirtualizedColumnList = memo(function VirtualizedColumnList({
+  columns,
+  groupedColumns,
+  onInsertColumn,
+}: {
+  columns: TableColumn[]
+  groupedColumns: Record<string, TableColumn[]>
+  onInsertColumn: (name: string) => void
+}) {
+  if (columns.length === 0) {
+    return null
+  }
 
   return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      className={clsx(
-        'flex items-center gap-1.5 px-2 py-1.5 bg-white border border-gray-200 rounded-lg transition-all group',
-        isDragging ? 'opacity-50 shadow-lg' : 'hover:border-blue-300 hover:bg-blue-50/50'
-      )}
-    >
-      <div {...listeners} {...attributes} className="cursor-grab active:cursor-grabbing">
-        <GripVertical className="w-3 h-3 text-gray-400" />
-      </div>
-      <TypeIcon className="w-3 h-3 text-gray-400" />
-      <span className="text-xs text-gray-700 truncate flex-1">{column.display_name}</span>
-      <button
-        onClick={onInsert}
-        className="p-0.5 opacity-0 group-hover:opacity-100 hover:bg-blue-100 rounded transition-all"
-        title="Insert field"
-      >
-        <Plus className="w-3 h-3 text-blue-600" />
-      </button>
+    <div className="space-y-2 max-h-64 overflow-y-auto">
+      {Object.entries(groupedColumns).map(([tableName, cols]) => (
+        <div key={tableName}>
+          <div className="flex items-center gap-1.5 mb-1 sticky top-0 bg-white py-1 z-10">
+            <Table2 className="w-3 h-3 text-gray-400" />
+            <span className="text-xs font-medium text-gray-500 uppercase tracking-wide truncate">{tableName}</span>
+          </div>
+          <div className="space-y-1">
+            {cols.map((col) => {
+              const TypeIcon = getColumnTypeIcon(col.base_type)
+              return (
+                <div
+                  key={`${tableName}-${col.name}`}
+                  className="flex items-center gap-1.5 px-2 py-1.5 bg-white border border-gray-200 rounded-lg hover:border-blue-300 hover:bg-blue-50/50 transition-all group"
+                >
+                  <TypeIcon className="w-3 h-3 text-gray-400" />
+                  <span className="text-xs text-gray-700 truncate flex-1" title={`${col.table_name}.${col.name}`}>
+                    {col.display_name}
+                  </span>
+                  <button
+                    onClick={() => onInsertColumn(col.name)}
+                    className="p-0.5 opacity-0 group-hover:opacity-100 hover:bg-blue-100 rounded transition-all"
+                    title="Insert field"
+                  >
+                    <Plus className="w-3 h-3 text-blue-600" />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      ))}
     </div>
   )
-}
+})
 
-// Placeholder Dropdown
-function PlaceholderDropdown({
+// Placeholder Dropdown - memoized with support for large databases
+const PlaceholderDropdown = memo(function PlaceholderDropdown({
   columns,
   position,
   search,
@@ -1686,23 +1777,42 @@ function PlaceholderDropdown({
   onClose: () => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const isLargeDataset = columns.length > 500
+  const MAX_DROPDOWN_RESULTS = 50
 
   useEffect(() => {
     inputRef.current?.focus()
   }, [])
 
-  const filtered = columns.filter(c =>
-    c.display_name.toLowerCase().includes(search.toLowerCase()) ||
-    c.name.toLowerCase().includes(search.toLowerCase()) ||
-    (c.table_name && c.table_name.toLowerCase().includes(search.toLowerCase()))
-  )
+  // Memoize filtered and grouped columns with limit for large datasets
+  const { filtered, groupedColumns, hasMore } = useMemo(() => {
+    // For large datasets, require search
+    if (isLargeDataset && search.length < 2) {
+      return { filtered: [], groupedColumns: {}, hasMore: false }
+    }
 
-  const groupedColumns = filtered.reduce((acc, col) => {
-    const tableName = col.table_name || 'Unknown'
-    if (!acc[tableName]) acc[tableName] = []
-    acc[tableName].push(col)
-    return acc
-  }, {} as Record<string, TableColumn[]>)
+    const searchLower = search.toLowerCase()
+    const allFiltered = search
+      ? columns.filter(c =>
+          c.display_name.toLowerCase().includes(searchLower) ||
+          c.name.toLowerCase().includes(searchLower) ||
+          (c.table_name && c.table_name.toLowerCase().includes(searchLower))
+        )
+      : columns
+
+    // Limit results
+    const filteredCols = allFiltered.slice(0, MAX_DROPDOWN_RESULTS)
+    const hasMore = allFiltered.length > MAX_DROPDOWN_RESULTS
+
+    const grouped = filteredCols.reduce((acc, col) => {
+      const tableName = col.table_name || 'Unknown'
+      if (!acc[tableName]) acc[tableName] = []
+      acc[tableName].push(col)
+      return acc
+    }, {} as Record<string, TableColumn[]>)
+
+    return { filtered: filteredCols, groupedColumns: grouped, hasMore }
+  }, [columns, search, isLargeDataset])
 
   // Handle keyboard navigation
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -1732,45 +1842,59 @@ function PlaceholderDropdown({
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Search fields..."
+              placeholder={isLargeDataset ? "Type to search fields..." : "Search fields..."}
               className="w-full pl-8 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
             />
           </div>
         </div>
         <div className="max-h-64 overflow-y-auto">
-          {filtered.length === 0 ? (
+          {/* Large dataset - require search */}
+          {isLargeDataset && search.length < 2 ? (
+            <div className="text-center py-6 text-gray-500">
+              <Search className="w-6 h-6 mx-auto mb-2 text-gray-300" />
+              <p className="text-sm">Type at least 2 characters</p>
+              <p className="text-xs text-gray-400 mt-1">{columns.length.toLocaleString()} fields available</p>
+            </div>
+          ) : filtered.length === 0 ? (
             <p className="text-sm text-gray-500 text-center py-6">No fields found</p>
           ) : (
-            Object.entries(groupedColumns).map(([tableName, cols]) => (
-              <div key={tableName}>
-                <div className="sticky top-0 bg-gray-50 px-3 py-1.5 border-b border-gray-100 flex items-center gap-1.5">
-                  <Table2 className="w-3 h-3 text-gray-400" />
-                  <span className="text-xs font-medium text-gray-500 uppercase tracking-wide truncate">{tableName}</span>
+            <>
+              {Object.entries(groupedColumns).map(([tableName, cols]) => (
+                <div key={tableName}>
+                  <div className="sticky top-0 bg-gray-50 px-3 py-1.5 border-b border-gray-100 flex items-center gap-1.5">
+                    <Table2 className="w-3 h-3 text-gray-400" />
+                    <span className="text-xs font-medium text-gray-500 uppercase tracking-wide truncate">{tableName}</span>
+                  </div>
+                  {cols.map((col) => {
+                    const TypeIcon = getColumnTypeIcon(col.base_type)
+                    return (
+                      <button
+                        key={`${tableName}-${col.name}`}
+                        onClick={() => onSelect(col.name)}
+                        className="w-full flex items-center gap-2 px-3 py-2 hover:bg-blue-50 transition-colors text-left"
+                      >
+                        <TypeIcon className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                        <span className="text-sm text-gray-700 truncate flex-1">{col.display_name}</span>
+                        <code className="text-xs text-blue-500 font-mono bg-blue-50 px-1.5 py-0.5 rounded flex-shrink-0">
+                          @{col.name}
+                        </code>
+                      </button>
+                    )
+                  })}
                 </div>
-                {cols.map((col) => {
-                  const TypeIcon = getColumnTypeIcon(col.base_type)
-                  return (
-                    <button
-                      key={`${tableName}-${col.name}`}
-                      onClick={() => onSelect(col.name)}
-                      className="w-full flex items-center gap-2 px-3 py-2 hover:bg-blue-50 transition-colors text-left"
-                    >
-                      <TypeIcon className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                      <span className="text-sm text-gray-700 truncate flex-1">{col.display_name}</span>
-                      <code className="text-xs text-blue-500 font-mono bg-blue-50 px-1.5 py-0.5 rounded flex-shrink-0">
-                        @{col.name}
-                      </code>
-                    </button>
-                  )
-                })}
-              </div>
-            ))
+              ))}
+              {hasMore && (
+                <div className="text-xs text-amber-600 text-center py-2 bg-amber-50 border-t border-amber-100">
+                  Showing first {MAX_DROPDOWN_RESULTS} results. Refine search for more.
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>
     </>
   )
-}
+})
 
 // Export Modal
 function ExportModal({

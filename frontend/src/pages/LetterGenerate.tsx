@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import clsx from 'clsx'
 import { letterService } from '../services/letterService'
+import { metabaseService } from '../services/metabaseService'
 import type {
   ManualPlaceholderValue,
   PerEmployeeValues,
@@ -47,12 +48,39 @@ export default function LetterGenerate() {
     letterCount: number
   } | null>(null)
 
+  // All database columns for ID selection
+  const [allColumns, setAllColumns] = useState<{ name: string; table: string }[]>([])
+
   // Fetch template
   const { data: template, isLoading } = useQuery({
     queryKey: ['letter-template', id],
     queryFn: () => letterService.getTemplate(Number(id)),
     enabled: !!id,
   })
+
+  // Fetch database columns when template is loaded
+  useEffect(() => {
+    const fetchColumns = async () => {
+      if (template?.database_id) {
+        try {
+          const metadata = await metabaseService.getDatabaseMetadata(template.database_id)
+          const columns: { name: string; table: string }[] = []
+          for (const table of metadata.tables || []) {
+            for (const field of table.fields || []) {
+              columns.push({
+                name: field.name,
+                table: table.name,
+              })
+            }
+          }
+          setAllColumns(columns)
+        } catch (error) {
+          console.error('Failed to fetch database columns:', error)
+        }
+      }
+    }
+    fetchColumns()
+  }, [template?.database_id])
 
   // Initialize manual values from template placeholders
   useEffect(() => {
@@ -234,6 +262,35 @@ export default function LetterGenerate() {
     )
   }
 
+  // Check if database is configured
+  if (!template.database_id) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="text-center max-w-md">
+          <AlertCircle className="w-12 h-12 text-amber-500 mx-auto mb-4" />
+          <h2 className="text-xl font-semibold text-gray-900 mb-2">No Data Source Configured</h2>
+          <p className="text-gray-500 mb-6">
+            This template doesn't have a database selected. Please edit the template and select a data source before generating letters.
+          </p>
+          <div className="flex gap-3 justify-center">
+            <button
+              onClick={() => navigate('/letters')}
+              className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
+            >
+              Back to Templates
+            </button>
+            <button
+              onClick={() => navigate(`/letters/${id}`)}
+              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+            >
+              Edit Template
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Header */}
@@ -353,21 +410,34 @@ export default function LetterGenerate() {
               {/* ID Column Selection */}
               <div className="mb-6">
                 <label className="block text-sm font-medium text-gray-700 mb-2">
-                  ID Column (from database)
+                  ID Column (select the column that contains the unique identifier)
                 </label>
                 <select
                   value={idColumn}
                   onChange={(e) => setIdColumn(e.target.value)}
                   className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500"
                 >
-                  {template.placeholders
-                    .filter((p) => p.type === 'database')
-                    .map((p) => (
-                      <option key={p.name} value={p.column || p.name}>
-                        {p.name}
+                  {allColumns.length > 0 ? (
+                    // Show all database columns grouped by table
+                    allColumns.map((col) => (
+                      <option key={`${col.table}.${col.name}`} value={col.name}>
+                        {col.name} ({col.table})
                       </option>
-                    ))}
+                    ))
+                  ) : (
+                    // Fallback to placeholder columns if database columns not loaded
+                    template.placeholders
+                      .filter((p) => p.type === 'database')
+                      .map((p) => (
+                        <option key={p.name} value={p.column || p.name}>
+                          {p.name}
+                        </option>
+                      ))
+                  )}
                 </select>
+                <p className="mt-1 text-xs text-gray-500">
+                  This column will be used to look up records from the database
+                </p>
               </div>
 
               {mode === 'single' ? (

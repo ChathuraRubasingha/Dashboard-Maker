@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import JSON
 
 # revision identifiers, used by Alembic.
 revision: str = 'add_header_footer_001'
-down_revision: Union[str, None] = 'add_query_locked_001'
+down_revision: Union[str, None] = 'add_excel_templates_001'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
