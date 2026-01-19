@@ -16,7 +16,10 @@ from app.schemas.letter_template import (
     LetterGenerateResponse,
     LetterPreviewRequest,
     LetterPreviewResponse,
+    LetterPdfPreviewRequest,
+    LetterPdfPreviewResponse,
     TableColumnsResponse,
+    VisualizationColumnsResponse,
 )
 
 router = APIRouter()
@@ -77,7 +80,6 @@ async def update_template(
 ):
     """Update a letter template."""
     try:
-        print(f"Updating template {template_id} with header_footer: {data.header_footer}")
         service = LetterService(db)
         template = await service.update_template(template_id, data)
         if not template:
@@ -152,6 +154,22 @@ async def get_table_columns(
     return columns
 
 
+# ============ Visualization Column Endpoints ============
+
+@router.get("/visualizations/{visualization_id}/columns", response_model=VisualizationColumnsResponse)
+async def get_visualization_columns(
+    visualization_id: int,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Get columns from a visualization's query result."""
+    service = LetterService(db)
+    columns = await service.get_visualization_columns(visualization_id)
+    if columns is None:
+        raise HTTPException(status_code=404, detail="Visualization not found")
+    return columns
+
+
 # ============ Letter Generation Endpoints ============
 
 @router.post("/preview", response_model=LetterPreviewResponse)
@@ -166,6 +184,27 @@ async def preview_letter(
     if preview is None:
         raise HTTPException(status_code=404, detail="Template not found")
     return preview
+
+
+@router.post("/preview-pdf", response_model=LetterPdfPreviewResponse)
+async def preview_letter_pdf(
+    data: LetterPdfPreviewRequest,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Generate a PDF preview of the letter for a specific employee."""
+    try:
+        service = LetterService(db)
+        result = await service.preview_letter_pdf(data)
+        return result
+    except Exception as e:
+        import traceback
+        print(f"Error generating PDF preview: {e}")
+        print(traceback.format_exc())
+        return LetterPdfPreviewResponse(
+            success=False,
+            error=str(e)
+        )
 
 
 @router.post("/generate", response_model=LetterGenerateResponse)

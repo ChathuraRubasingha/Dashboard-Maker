@@ -3,7 +3,6 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { domToPng } from 'modern-screenshot'
 import { jsPDF } from 'jspdf'
-// Note: react-window removed - limiting results to 100 items makes virtualization unnecessary
 import {
   DndContext,
   closestCenter,
@@ -58,14 +57,22 @@ import {
   Upload,
   Trash2,
   Layout,
+  Sparkles,
+  Check,
+  BarChart3,
+  Grip,
+  Settings2,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { letterService } from '../services/letterService'
 import { metabaseService } from '../services/metabaseService'
+import { visualizationService } from '../services/visualizationService'
 import type {
   LetterPlaceholder,
   MetabaseDatabase,
   MetabaseTable,
+  Visualization,
+  LetterDataSourceType,
 } from '../types'
 
 interface TableColumn {
@@ -77,16 +84,17 @@ interface TableColumn {
 
 // Letterhead background image settings
 interface LetterheadSettings {
-  backgroundImage: string | null // base64 or URL - full page background
+  backgroundImage: string | null
   enabled: boolean
-  opacity: number // 0-100, allows content to be visible over the background
+  opacity: number
+  contentTopOffset: number  // Extra pixels to push content down from top margin
 }
 
 // Page size options in pixels (at 96 DPI)
 const PAGE_SIZES = {
-  A4: { width: 794, height: 1123, label: 'A4' },
-  Letter: { width: 816, height: 1056, label: 'Letter' },
-  Legal: { width: 816, height: 1344, label: 'Legal' },
+  A4: { width: 794, height: 1123, label: 'A4', desc: '210 × 297 mm' },
+  Letter: { width: 816, height: 1056, label: 'Letter', desc: '8.5 × 11 in' },
+  Legal: { width: 816, height: 1344, label: 'Legal', desc: '8.5 × 14 in' },
 }
 
 // Font options
@@ -125,12 +133,14 @@ export default function LetterBuilder() {
   const [templateDescription, setTemplateDescription] = useState('')
   const [placeholders, setPlaceholders] = useState<LetterPlaceholder[]>([])
 
-  // Editor ref - content managed directly in DOM to avoid cursor reset issues
+  // Editor ref
   const editorRef = useRef<HTMLDivElement>(null)
   const initialContentLoadedRef = useRef(false)
 
   // Data source state
+  const [dataSourceType, setDataSourceType] = useState<LetterDataSourceType>('table')
   const [databaseId, setDatabaseId] = useState<number | null>(null)
+  const [visualizationId, setVisualizationId] = useState<number | null>(null)
   const [tableColumns, setTableColumns] = useState<TableColumn[]>([])
   const [columnSearch, setColumnSearch] = useState('')
 
@@ -144,10 +154,11 @@ export default function LetterBuilder() {
     backgroundImage: null,
     enabled: false,
     opacity: 100,
+    contentTopOffset: 0,
   })
   const letterheadInputRef = useRef<HTMLInputElement>(null)
 
-  // Text formatting state (current selection)
+  // Text formatting state
   const [currentFormat, setCurrentFormat] = useState({
     fontFamily: 'Arial, sans-serif',
     fontSize: 14,
@@ -160,7 +171,6 @@ export default function LetterBuilder() {
     bgColor: 'transparent',
   })
 
-  // Default editor font size
   const [editorFontSize, setEditorFontSize] = useState(14)
 
   // UI state
@@ -170,6 +180,7 @@ export default function LetterBuilder() {
   const [showShareModal, setShowShareModal] = useState(false)
   const [isEditingTitle, setIsEditingTitle] = useState(false)
   const [zoom, setZoom] = useState(100)
+  const [saveSuccess, setSaveSuccess] = useState(false)
 
   // Side panel state
   const [showSidePanel, setShowSidePanel] = useState(true)
@@ -189,7 +200,7 @@ export default function LetterBuilder() {
   const [placeholderSearchInDropdown, setPlaceholderSearchInDropdown] = useState('')
   const savedSelectionRef = useRef<Range | null>(null)
 
-  // Drag state for columns
+  // Drag state
   const [draggedColumn, setDraggedColumn] = useState<TableColumn | null>(null)
 
   const documentRef = useRef<HTMLDivElement>(null)
@@ -216,11 +227,24 @@ export default function LetterBuilder() {
     queryFn: () => metabaseService.listDatabases(),
   })
 
-  // Fetch database metadata when database is selected
+  // Fetch database metadata
   const { data: databaseMetadata } = useQuery({
     queryKey: ['metabase-database-metadata', databaseId],
     queryFn: () => metabaseService.getDatabaseMetadata(databaseId!),
-    enabled: !!databaseId,
+    enabled: !!databaseId && dataSourceType === 'table',
+  })
+
+  // Fetch visualizations
+  const { data: visualizations = [] } = useQuery({
+    queryKey: ['visualizations'],
+    queryFn: () => visualizationService.list(false),
+  })
+
+  // Fetch visualization columns
+  const { data: visualizationColumnsData, isLoading: isLoadingVizColumns } = useQuery({
+    queryKey: ['visualization-columns', visualizationId],
+    queryFn: () => letterService.getVisualizationColumns(visualizationId!),
+    enabled: !!visualizationId && dataSourceType === 'visualization',
   })
 
   // Load template data
@@ -230,6 +254,8 @@ export default function LetterBuilder() {
       setTemplateDescription(template.description || '')
       setPlaceholders(template.placeholders || [])
       setDatabaseId(template.database_id)
+      setDataSourceType(template.data_source_type || 'table')
+      setVisualizationId(template.visualization_id || null)
 
       if (template.page_settings) {
         setPageSize(template.page_settings.size as 'A4' | 'Letter' | 'Legal' || 'A4')
@@ -239,13 +265,11 @@ export default function LetterBuilder() {
         }
       }
 
-      // Load content directly into the editor DOM (not via state to avoid cursor reset)
       if (template.content && editorRef.current) {
         editorRef.current.innerHTML = template.content
         initialContentLoadedRef.current = true
       }
 
-      // Load style settings
       if (template.style) {
         if (template.style.fontSize) {
           setEditorFontSize(template.style.fontSize)
@@ -256,21 +280,19 @@ export default function LetterBuilder() {
         }
       }
 
-      // Load letterhead settings
       if (template.header_footer) {
-        // Support both old format (headerImage) and new format (backgroundImage)
         const bgImage = template.header_footer.backgroundImage || template.header_footer.headerImage || null
         setLetterhead({
           backgroundImage: bgImage,
           enabled: template.header_footer.enabled ?? (template.header_footer.headerEnabled || false),
           opacity: template.header_footer.opacity ?? 100,
+          contentTopOffset: template.header_footer.contentTopOffset ?? 0,
         })
       }
     }
   }, [template])
 
-  // Store raw database metadata for lazy column loading
-  // We don't load all columns into state upfront to avoid performance issues with large databases
+  // Database metrics
   const totalColumnCount = useMemo(() => {
     if (!databaseMetadata?.tables) return 0
     return databaseMetadata.tables.reduce((count: number, table: MetabaseTable) =>
@@ -281,12 +303,10 @@ export default function LetterBuilder() {
     return databaseMetadata?.tables?.length || 0
   }, [databaseMetadata])
 
-  // Lazy load columns only when user searches (for large databases)
-  // This prevents loading 11,000+ columns into memory/DOM upfront
-  const LARGE_DATABASE_THRESHOLD = 500 // If more than 500 columns, require search
-  const MAX_DISPLAY_COLUMNS = 100 // Maximum columns to display at once
+  const LARGE_DATABASE_THRESHOLD = 500
+  const MAX_DISPLAY_COLUMNS = 100
 
-  // Update table columns when database changes - lazy load for large databases
+  // Update table columns when database changes
   useEffect(() => {
     if (databaseMetadata && databaseMetadata.tables) {
       const allColumns: TableColumn[] = []
@@ -302,18 +322,26 @@ export default function LetterBuilder() {
           })
         }
       })
-
-      // For large databases, don't set all columns - only set when user searches
-      if (allColumns.length <= LARGE_DATABASE_THRESHOLD) {
-        setTableColumns(allColumns)
-      } else {
-        // Store columns but don't render them all
-        setTableColumns(allColumns)
-      }
-    } else {
+      setTableColumns(allColumns)
+    } else if (dataSourceType === 'table') {
       setTableColumns([])
     }
-  }, [databaseMetadata])
+  }, [databaseMetadata, dataSourceType])
+
+  // Update columns when visualization columns are loaded
+  useEffect(() => {
+    if (dataSourceType === 'visualization' && visualizationColumnsData) {
+      const vizColumns: TableColumn[] = visualizationColumnsData.columns.map(col => ({
+        name: col.name,
+        display_name: col.display_name || col.name,
+        base_type: col.base_type,
+        table_name: visualizationColumnsData.visualization_name,
+      }))
+      setTableColumns(vizColumns)
+    } else if (dataSourceType === 'visualization' && !visualizationId) {
+      setTableColumns([])
+    }
+  }, [visualizationColumnsData, visualizationId, dataSourceType])
 
   // Create mutation
   const createMutation = useMutation({
@@ -322,6 +350,8 @@ export default function LetterBuilder() {
       queryClient.invalidateQueries({ queryKey: ['letter-templates'] })
       navigate(`/letters/${newTemplate.id}`, { replace: true })
       setHasUnsavedChanges(false)
+      setSaveSuccess(true)
+      setTimeout(() => setSaveSuccess(false), 2000)
     },
   })
 
@@ -332,6 +362,8 @@ export default function LetterBuilder() {
       queryClient.invalidateQueries({ queryKey: ['letter-template', templateId] })
       queryClient.invalidateQueries({ queryKey: ['letter-templates'] })
       setHasUnsavedChanges(false)
+      setSaveSuccess(true)
+      setTimeout(() => setSaveSuccess(false), 2000)
     },
   })
 
@@ -349,9 +381,11 @@ export default function LetterBuilder() {
           fontSize: editorFontSize,
           fontFamily: 'Arial, sans-serif',
         },
-        database_id: databaseId,
+        data_source_type: dataSourceType,
+        database_id: dataSourceType === 'table' ? databaseId : null,
         table_id: null,
         table_name: null,
+        visualization_id: dataSourceType === 'visualization' ? visualizationId : null,
         placeholders,
         page_settings: {
           size: pageSize,
@@ -362,6 +396,7 @@ export default function LetterBuilder() {
           backgroundImage: letterhead.backgroundImage,
           enabled: letterhead.enabled,
           opacity: letterhead.opacity,
+          contentTopOffset: letterhead.contentTopOffset,
         },
       }
 
@@ -385,34 +420,30 @@ export default function LetterBuilder() {
     setHasUnsavedChanges(true)
   }
 
-  // Apply font size using span wrapper (execCommand fontSize uses 1-7 scale, not pixels)
+  // Apply font size
   const applyFontSize = (size: number) => {
     const selection = window.getSelection()
     if (!selection || selection.rangeCount === 0) return
 
     const range = selection.getRangeAt(0)
     if (range.collapsed) {
-      // No selection - just update the default size for new text
       setEditorFontSize(size)
       setCurrentFormat(prev => ({ ...prev, fontSize: size }))
       setHasUnsavedChanges(true)
       return
     }
 
-    // Wrap selected text in a span with font-size
     const span = document.createElement('span')
     span.style.fontSize = `${size}px`
 
     try {
       range.surroundContents(span)
-    } catch (e) {
-      // If surroundContents fails (partial selection), use insertHTML
+    } catch {
       const selectedText = range.extractContents()
       span.appendChild(selectedText)
       range.insertNode(span)
     }
 
-    // Restore selection
     selection.removeAllRanges()
     const newRange = document.createRange()
     newRange.selectNodeContents(span)
@@ -423,7 +454,7 @@ export default function LetterBuilder() {
     editorRef.current?.focus()
   }
 
-  // Get computed font size from selection
+  // Get computed font size
   const getSelectionFontSize = (): number => {
     const selection = window.getSelection()
     if (!selection || selection.rangeCount === 0) return editorFontSize
@@ -431,7 +462,6 @@ export default function LetterBuilder() {
     const range = selection.getRangeAt(0)
     let node: Node | null = range.startContainer
 
-    // Find the element node
     while (node && node.nodeType !== Node.ELEMENT_NODE) {
       node = node.parentNode
     }
@@ -445,17 +475,16 @@ export default function LetterBuilder() {
     return editorFontSize
   }
 
-  // Debounce ref for format updates
+  // Debounce refs
   const formatUpdateTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const placeholderDetectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Update current format state based on selection - debounced
+  // Update current format - debounced
   const updateCurrentFormat = useCallback(() => {
-    // Clear any pending update
     if (formatUpdateTimeoutRef.current) {
       clearTimeout(formatUpdateTimeoutRef.current)
     }
 
-    // Debounce format detection to avoid running on every event
     formatUpdateTimeoutRef.current = setTimeout(() => {
       const fontSize = getSelectionFontSize()
       setCurrentFormat({
@@ -474,14 +503,10 @@ export default function LetterBuilder() {
     }, 50)
   }, [editorFontSize])
 
-  // Debounce ref for placeholder detection
-  const placeholderDetectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  // Handle editor input - optimized to not run expensive operations on every keystroke
+  // Handle editor input
   const handleEditorInput = useCallback(() => {
     setHasUnsavedChanges(true)
 
-    // Debounce placeholder detection - only run after 500ms of no typing
     if (placeholderDetectTimeoutRef.current) {
       clearTimeout(placeholderDetectTimeoutRef.current)
     }
@@ -491,13 +516,12 @@ export default function LetterBuilder() {
     }, 500)
   }, [])
 
-  // Detect placeholders in content - optimized
+  // Detect placeholders
   const detectPlaceholders = useCallback((content: string) => {
     const regex = /@\{([^}]+)\}/g
     const matches = [...content.matchAll(regex)]
     const detected = matches.map((m) => m[1])
 
-    // Only update if there are new placeholders
     const newPlaceholders: typeof placeholders = []
     detected.forEach((name) => {
       if (!placeholders.find((p) => p.name === name)) {
@@ -511,20 +535,18 @@ export default function LetterBuilder() {
       }
     })
 
-    // Batch update - only one state update instead of multiple
     if (newPlaceholders.length > 0) {
       setPlaceholders((prev) => [...prev, ...newPlaceholders])
     }
   }, [placeholders, tableColumns])
 
-  // Handle @ key for placeholder insertion
+  // Handle @ key
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === '@' && tableColumns.length > 0) {
       e.preventDefault()
       const selection = window.getSelection()
       if (selection && selection.rangeCount > 0) {
         const range = selection.getRangeAt(0)
-        // Save the current selection before opening dropdown
         savedSelectionRef.current = range.cloneRange()
         const rect = range.getBoundingClientRect()
         setPlaceholderDropdownPosition({
@@ -540,15 +562,13 @@ export default function LetterBuilder() {
     }
   }, [tableColumns])
 
-  // Insert placeholder at cursor or at end of document
+  // Insert placeholder
   const insertPlaceholderInternal = useCallback((columnName: string, fromSidePanel = false) => {
     const editor = editorRef.current
     if (!editor) return
 
-    // Create professional-looking placeholder element
     const displayName = columnName.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())
 
-    // Create the placeholder span element
     const placeholderSpan = document.createElement('span')
     placeholderSpan.className = 'placeholder-tag'
     placeholderSpan.contentEditable = 'false'
@@ -556,10 +576,8 @@ export default function LetterBuilder() {
     placeholderSpan.style.cssText = 'font-weight: 600; color: inherit; font-family: inherit; font-size: inherit; cursor: default; user-select: none;'
     placeholderSpan.textContent = `[${displayName}]`
 
-    // Create a text node with a regular space for cursor positioning after
-    const spaceAfter = document.createTextNode('\u00A0') // non-breaking space
+    const spaceAfter = document.createTextNode('\u00A0')
 
-    // Focus the editor first
     editor.focus()
 
     const selection = window.getSelection()
@@ -567,15 +585,12 @@ export default function LetterBuilder() {
 
     let range: Range
 
-    // Determine where to insert
     if (savedSelectionRef.current) {
-      // Restore saved selection (from @ key or toolbar button)
       selection.removeAllRanges()
       selection.addRange(savedSelectionRef.current)
       range = savedSelectionRef.current
       savedSelectionRef.current = null
     } else if (fromSidePanel || selection.rangeCount === 0) {
-      // From side panel or no selection - insert at end
       range = document.createRange()
       range.selectNodeContents(editor)
       range.collapse(false)
@@ -585,16 +600,13 @@ export default function LetterBuilder() {
       range = selection.getRangeAt(0)
     }
 
-    // Delete any selected content first
     if (!range.collapsed) {
       range.deleteContents()
     }
 
-    // Insert the placeholder and space using DOM manipulation
     range.insertNode(spaceAfter)
     range.insertNode(placeholderSpan)
 
-    // Position cursor after the space
     const newRange = document.createRange()
     newRange.setStartAfter(spaceAfter)
     newRange.collapse(true)
@@ -606,7 +618,6 @@ export default function LetterBuilder() {
     setShowPlaceholderDropdown(false)
     setHasUnsavedChanges(true)
 
-    // Add to placeholders if not exists
     if (!placeholders.find((p) => p.name === columnName)) {
       const isColumn = tableColumns.some((c) => c.name === columnName)
       setPlaceholders((prev) => [
@@ -621,12 +632,12 @@ export default function LetterBuilder() {
     }
   }, [placeholders, tableColumns])
 
-  // Stable callback for inserting from side panel - avoids re-creating functions on each render
+  // Stable callback for side panel insert
   const handleInsertFromSidePanel = useCallback((columnName: string) => {
     insertPlaceholderInternal(columnName, true)
   }, [insertPlaceholderInternal])
 
-  // Handle drag start
+  // Drag handlers
   const handleDragStart = (event: DragStartEvent) => {
     const { active } = event
     if (active.data.current?.type === 'column') {
@@ -634,19 +645,17 @@ export default function LetterBuilder() {
     }
   }
 
-  // Handle drag end - drop column into editor
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event
     setDraggedColumn(null)
 
     if (active.data.current?.type === 'column' && over?.id === 'document-editor') {
       const column = active.data.current.column as TableColumn
-      // Dropped from drag - treat like side panel insert
       insertPlaceholderInternal(column.name, true)
     }
   }
 
-  // Toggle section expansion
+  // Toggle section
   const toggleSection = (section: keyof typeof expandedSections) => {
     setExpandedSections(prev => ({ ...prev, [section]: !prev[section] }))
   }
@@ -665,18 +674,16 @@ export default function LetterBuilder() {
     setHasUnsavedChanges(true)
   }
 
-  // Handle letterhead background image upload
+  // Handle letterhead upload
   const handleLetterheadUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
 
-    // Validate file type
     if (!file.type.startsWith('image/')) {
       alert('Please select an image file')
       return
     }
 
-    // Validate file size (max 10MB for full-page background)
     if (file.size > 10 * 1024 * 1024) {
       alert('Image size should be less than 10MB')
       return
@@ -694,13 +701,12 @@ export default function LetterBuilder() {
     }
     reader.readAsDataURL(file)
 
-    // Reset input
     if (letterheadInputRef.current) {
       letterheadInputRef.current.value = ''
     }
   }
 
-  // Remove letterhead background image
+  // Remove letterhead
   const removeLetterhead = () => {
     setLetterhead(prev => ({
       ...prev,
@@ -724,7 +730,7 @@ export default function LetterBuilder() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [hasUnsavedChanges])
 
-  // Cleanup timeouts on unmount
+  // Cleanup
   useEffect(() => {
     return () => {
       if (placeholderDetectTimeoutRef.current) {
@@ -746,14 +752,10 @@ export default function LetterBuilder() {
   }
 
   const pageDimensions = getPageDimensions()
-
-  // Check if this is a large database
   const isLargeDatabase = totalColumnCount > LARGE_DATABASE_THRESHOLD
 
-  // Filter columns by search - memoized to avoid recalculation on every render
-  // For large databases, only filter when there's a search term (at least 2 chars)
+  // Filter columns
   const filteredColumns = useMemo(() => {
-    // For large databases, require search input before showing results
     if (isLargeDatabase && columnSearch.length < 2) {
       return []
     }
@@ -767,11 +769,9 @@ export default function LetterBuilder() {
         )
       : tableColumns
 
-    // Limit results to prevent rendering too many items
     return filtered.slice(0, MAX_DISPLAY_COLUMNS)
   }, [tableColumns, columnSearch, isLargeDatabase])
 
-  // Track if there are more results than displayed
   const hasMoreResults = useMemo(() => {
     if (isLargeDatabase && columnSearch.length < 2) return false
     const searchLower = columnSearch.toLowerCase()
@@ -785,7 +785,7 @@ export default function LetterBuilder() {
     return totalMatches > MAX_DISPLAY_COLUMNS
   }, [tableColumns, columnSearch, isLargeDatabase])
 
-  // Group columns by table - memoized
+  // Group columns by table
   const groupedColumns = useMemo(() => {
     return filteredColumns.reduce((acc, col) => {
       const tableName = col.table_name || 'Unknown'
@@ -797,9 +797,16 @@ export default function LetterBuilder() {
 
   if (!isNewTemplate && isLoading) {
     return (
-      <div className="flex flex-col items-center justify-center h-96">
-        <Loader2 className="w-12 h-12 text-purple-600 animate-spin" />
-        <p className="text-gray-500 text-sm mt-4">Loading letter template...</p>
+      <div className="flex flex-col items-center justify-center h-screen bg-gradient-to-br from-slate-50 to-gray-100">
+        <div className="relative">
+          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shadow-indigo-200">
+            <FileIcon className="w-8 h-8 text-white" />
+          </div>
+          <div className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-white shadow flex items-center justify-center">
+            <Loader2 className="w-4 h-4 text-indigo-600 animate-spin" />
+          </div>
+        </div>
+        <p className="text-gray-500 text-sm mt-6 font-medium">Loading letter template...</p>
       </div>
     )
   }
@@ -811,22 +818,29 @@ export default function LetterBuilder() {
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
-      <div className="h-screen -m-4 lg:-m-6 flex flex-col bg-gray-100">
-        {/* Top Menu Bar - Google Docs Style */}
-        <div className="flex-shrink-0 bg-white border-b border-gray-200 z-30">
+      <div className="h-screen -m-4 lg:-m-6 flex flex-col bg-slate-100">
+        {/* Modern Header Bar */}
+        <div className="flex-shrink-0 bg-white border-b border-gray-200/80 z-30 shadow-sm">
           {/* Title Row */}
-          <div className="flex items-center h-12 px-4 border-b border-gray-100">
+          <div className="flex items-center h-14 px-4">
             <button
               onClick={() => navigate('/letters')}
-              className="p-2 hover:bg-gray-100 rounded-lg transition-colors mr-2"
+              className="p-2 hover:bg-gray-100 rounded-xl transition-all duration-200 mr-3 group"
             >
-              <ArrowLeft className="w-5 h-5 text-gray-500" />
+              <ArrowLeft className="w-5 h-5 text-gray-400 group-hover:text-gray-600 transition-colors" />
             </button>
 
-            <div className="p-1.5 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-lg mr-3">
-              <FileIcon className="w-5 h-5 text-white" />
+            {/* Logo/Icon */}
+            <div className="relative mr-3">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center shadow-lg shadow-indigo-200/50">
+                <FileIcon className="w-5 h-5 text-white" />
+              </div>
+              <div className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-emerald-400 border-2 border-white flex items-center justify-center">
+                <Sparkles className="w-2.5 h-2.5 text-white" />
+              </div>
             </div>
 
+            {/* Title */}
             <div className="flex flex-col">
               {isEditingTitle ? (
                 <input
@@ -838,43 +852,50 @@ export default function LetterBuilder() {
                   }}
                   onBlur={() => setIsEditingTitle(false)}
                   onKeyDown={(e) => e.key === 'Enter' && setIsEditingTitle(false)}
-                  className="text-lg font-medium text-gray-900 bg-white border border-blue-300 focus:outline-none focus:ring-2 focus:ring-blue-500 px-2 py-0.5 rounded"
+                  className="text-lg font-semibold text-gray-900 bg-white border-2 border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 px-3 py-1 rounded-lg"
                   autoFocus
                 />
               ) : (
                 <button
                   onClick={() => setIsEditingTitle(true)}
-                  className="text-lg font-medium text-gray-900 hover:bg-gray-100 px-2 py-0.5 rounded transition-colors text-left"
+                  className="text-lg font-semibold text-gray-900 hover:bg-gray-50 px-3 py-1 rounded-lg transition-all text-left group"
                 >
                   {templateName || 'Untitled Letter'}
+                  <span className="ml-2 text-xs text-gray-400 opacity-0 group-hover:opacity-100 transition-opacity">Click to edit</span>
                 </button>
               )}
             </div>
 
-            {hasUnsavedChanges && (
-              <span className="ml-3 flex items-center gap-1 px-2 py-0.5 bg-amber-50 border border-amber-200 text-amber-700 text-xs font-medium rounded">
+            {/* Status Badge */}
+            {hasUnsavedChanges ? (
+              <span className="ml-4 flex items-center gap-1.5 px-3 py-1 bg-amber-50 border border-amber-200/80 text-amber-700 text-xs font-medium rounded-full">
                 <div className="w-1.5 h-1.5 bg-amber-500 rounded-full animate-pulse" />
-                Unsaved
+                Unsaved changes
               </span>
-            )}
+            ) : saveSuccess ? (
+              <span className="ml-4 flex items-center gap-1.5 px-3 py-1 bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-xs font-medium rounded-full">
+                <Check className="w-3 h-3" />
+                Saved
+              </span>
+            ) : null}
 
             <div className="flex-1" />
 
             {/* Right Actions */}
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-2">
               {!isNewTemplate && (
                 <button
                   onClick={() => navigate(`/letters/${templateId}/generate`)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                  className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-xl transition-all duration-200"
                 >
                   <Send className="w-4 h-4" />
-                  Generate
+                  Generate Letters
                 </button>
               )}
 
               <button
                 onClick={() => setShowShareModal(true)}
-                className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+                className="p-2.5 hover:bg-gray-100 rounded-xl transition-all duration-200"
                 title="Export"
               >
                 <FileDown className="w-5 h-5 text-gray-500" />
@@ -884,70 +905,77 @@ export default function LetterBuilder() {
                 onClick={handleSave}
                 disabled={isSaving || !hasUnsavedChanges}
                 className={clsx(
-                  'flex items-center gap-1.5 px-4 py-1.5 text-sm font-medium rounded-lg transition-all ml-2',
+                  'flex items-center gap-2 px-5 py-2 text-sm font-medium rounded-xl transition-all duration-200',
                   hasUnsavedChanges
-                    ? 'bg-blue-600 text-white hover:bg-blue-700'
+                    ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg shadow-indigo-200/50 hover:shadow-xl hover:shadow-indigo-300/50 hover:-translate-y-0.5'
                     : 'bg-gray-100 text-gray-400 cursor-not-allowed'
                 )}
               >
                 {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                Save
+                {isSaving ? 'Saving...' : 'Save'}
               </button>
+
+              <div className="w-px h-6 bg-gray-200 mx-1" />
 
               <button
                 onClick={() => setShowSidePanel(!showSidePanel)}
-                className="p-2 hover:bg-gray-100 rounded-lg transition-colors ml-2"
+                className={clsx(
+                  'p-2.5 rounded-xl transition-all duration-200',
+                  showSidePanel ? 'bg-indigo-50 text-indigo-600' : 'hover:bg-gray-100 text-gray-500'
+                )}
                 title={showSidePanel ? 'Hide Panel' : 'Show Panel'}
               >
-                {showSidePanel ? <PanelRightClose className="w-5 h-5 text-gray-500" /> : <PanelRightOpen className="w-5 h-5 text-gray-500" />}
+                {showSidePanel ? <PanelRightClose className="w-5 h-5" /> : <PanelRightOpen className="w-5 h-5" />}
               </button>
             </div>
           </div>
 
           {/* Toolbar Row */}
-          <div className="flex items-center h-10 px-2 gap-1 overflow-x-auto">
+          <div className="flex items-center h-11 px-3 gap-0.5 overflow-x-auto border-t border-gray-100 bg-gray-50/50">
             {/* Undo/Redo */}
-            <button
-              onClick={() => execCommand('undo')}
-              className="p-1.5 hover:bg-gray-100 rounded transition-colors"
-              title="Undo (Ctrl+Z)"
-            >
-              <Undo2 className="w-4 h-4 text-gray-600" />
-            </button>
-            <button
-              onClick={() => execCommand('redo')}
-              className="p-1.5 hover:bg-gray-100 rounded transition-colors"
-              title="Redo (Ctrl+Y)"
-            >
-              <Redo2 className="w-4 h-4 text-gray-600" />
-            </button>
-
-            <div className="w-px h-5 bg-gray-300 mx-1" />
-
-            {/* Zoom */}
-            <div className="flex items-center gap-1 px-2">
+            <div className="flex items-center gap-0.5 px-1">
               <button
-                onClick={() => setZoom(Math.max(50, zoom - 10))}
-                className="p-1 hover:bg-gray-100 rounded"
+                onClick={() => execCommand('undo')}
+                className="p-2 hover:bg-white hover:shadow-sm rounded-lg transition-all duration-200 text-gray-500 hover:text-gray-700"
+                title="Undo (Ctrl+Z)"
               >
-                <ZoomOut className="w-4 h-4 text-gray-600" />
+                <Undo2 className="w-4 h-4" />
               </button>
-              <span className="text-xs text-gray-600 w-10 text-center">{zoom}%</span>
               <button
-                onClick={() => setZoom(Math.min(200, zoom + 10))}
-                className="p-1 hover:bg-gray-100 rounded"
+                onClick={() => execCommand('redo')}
+                className="p-2 hover:bg-white hover:shadow-sm rounded-lg transition-all duration-200 text-gray-500 hover:text-gray-700"
+                title="Redo (Ctrl+Y)"
               >
-                <ZoomIn className="w-4 h-4 text-gray-600" />
+                <Redo2 className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="w-px h-5 bg-gray-300 mx-1" />
+            <div className="w-px h-6 bg-gray-200 mx-1" />
+
+            {/* Zoom */}
+            <div className="flex items-center gap-1 px-2 bg-white rounded-lg border border-gray-200/80 shadow-sm">
+              <button
+                onClick={() => setZoom(Math.max(50, zoom - 10))}
+                className="p-1.5 hover:bg-gray-50 rounded-md transition-colors"
+              >
+                <ZoomOut className="w-3.5 h-3.5 text-gray-500" />
+              </button>
+              <span className="text-xs text-gray-600 w-10 text-center font-medium">{zoom}%</span>
+              <button
+                onClick={() => setZoom(Math.min(200, zoom + 10))}
+                className="p-1.5 hover:bg-gray-50 rounded-md transition-colors"
+              >
+                <ZoomIn className="w-3.5 h-3.5 text-gray-500" />
+              </button>
+            </div>
+
+            <div className="w-px h-6 bg-gray-200 mx-1" />
 
             {/* Font Family */}
             <select
               value={currentFormat.fontFamily}
               onChange={(e) => execCommand('fontName', e.target.value)}
-              className="h-7 px-2 text-sm border border-gray-200 rounded hover:border-gray-300 focus:outline-none focus:ring-1 focus:ring-blue-500 bg-white min-w-[120px]"
+              className="h-8 px-3 text-sm border border-gray-200/80 rounded-lg hover:border-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 bg-white shadow-sm min-w-[130px] font-medium text-gray-700"
             >
               {FONT_FAMILIES.map((font) => (
                 <option key={font.value} value={font.value} style={{ fontFamily: font.value }}>
@@ -960,163 +988,166 @@ export default function LetterBuilder() {
             <select
               value={currentFormat.fontSize}
               onChange={(e) => applyFontSize(Number(e.target.value))}
-              className="h-7 px-2 text-sm border border-gray-200 rounded hover:border-gray-300 focus:outline-none focus:ring-1 focus:ring-blue-500 bg-white w-16"
+              className="h-8 px-2 text-sm border border-gray-200/80 rounded-lg hover:border-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 bg-white shadow-sm w-16 font-medium text-gray-700"
             >
               {FONT_SIZES.map((size) => (
                 <option key={size} value={size}>{size}</option>
               ))}
             </select>
 
-            <div className="w-px h-5 bg-gray-300 mx-1" />
+            <div className="w-px h-6 bg-gray-200 mx-1" />
 
             {/* Text Formatting */}
-            <button
-              onClick={() => execCommand('bold')}
-              className={clsx(
-                'p-1.5 rounded transition-colors',
-                currentFormat.bold ? 'bg-blue-100 text-blue-700' : 'hover:bg-gray-100 text-gray-600'
-              )}
-              title="Bold (Ctrl+B)"
-            >
-              <Bold className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => execCommand('italic')}
-              className={clsx(
-                'p-1.5 rounded transition-colors',
-                currentFormat.italic ? 'bg-blue-100 text-blue-700' : 'hover:bg-gray-100 text-gray-600'
-              )}
-              title="Italic (Ctrl+I)"
-            >
-              <Italic className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => execCommand('underline')}
-              className={clsx(
-                'p-1.5 rounded transition-colors',
-                currentFormat.underline ? 'bg-blue-100 text-blue-700' : 'hover:bg-gray-100 text-gray-600'
-              )}
-              title="Underline (Ctrl+U)"
-            >
-              <Underline className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => execCommand('strikeThrough')}
-              className={clsx(
-                'p-1.5 rounded transition-colors',
-                currentFormat.strikethrough ? 'bg-blue-100 text-blue-700' : 'hover:bg-gray-100 text-gray-600'
-              )}
-              title="Strikethrough"
-            >
-              <Strikethrough className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-0.5 bg-white rounded-lg border border-gray-200/80 shadow-sm p-0.5">
+              <button
+                onClick={() => execCommand('bold')}
+                className={clsx(
+                  'p-2 rounded-md transition-all duration-200',
+                  currentFormat.bold ? 'bg-indigo-100 text-indigo-700' : 'hover:bg-gray-50 text-gray-600'
+                )}
+                title="Bold (Ctrl+B)"
+              >
+                <Bold className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => execCommand('italic')}
+                className={clsx(
+                  'p-2 rounded-md transition-all duration-200',
+                  currentFormat.italic ? 'bg-indigo-100 text-indigo-700' : 'hover:bg-gray-50 text-gray-600'
+                )}
+                title="Italic (Ctrl+I)"
+              >
+                <Italic className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => execCommand('underline')}
+                className={clsx(
+                  'p-2 rounded-md transition-all duration-200',
+                  currentFormat.underline ? 'bg-indigo-100 text-indigo-700' : 'hover:bg-gray-50 text-gray-600'
+                )}
+                title="Underline (Ctrl+U)"
+              >
+                <Underline className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => execCommand('strikeThrough')}
+                className={clsx(
+                  'p-2 rounded-md transition-all duration-200',
+                  currentFormat.strikethrough ? 'bg-indigo-100 text-indigo-700' : 'hover:bg-gray-50 text-gray-600'
+                )}
+                title="Strikethrough"
+              >
+                <Strikethrough className="w-4 h-4" />
+              </button>
+            </div>
 
-            <div className="w-px h-5 bg-gray-300 mx-1" />
+            <div className="w-px h-6 bg-gray-200 mx-1" />
 
-            {/* Text Color */}
-            <div className="relative">
-              <input
-                type="color"
-                value={currentFormat.textColor}
-                onChange={(e) => execCommand('foreColor', e.target.value)}
-                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                title="Text color"
-              />
-              <div className="p-1.5 hover:bg-gray-100 rounded transition-colors cursor-pointer">
-                <Type className="w-4 h-4 text-gray-600" />
-                <div
-                  className="h-0.5 w-full mt-0.5 rounded"
-                  style={{ backgroundColor: currentFormat.textColor }}
+            {/* Text & Background Color */}
+            <div className="flex items-center gap-0.5 bg-white rounded-lg border border-gray-200/80 shadow-sm p-0.5">
+              <div className="relative">
+                <input
+                  type="color"
+                  value={currentFormat.textColor}
+                  onChange={(e) => execCommand('foreColor', e.target.value)}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                  title="Text color"
                 />
+                <div className="p-2 hover:bg-gray-50 rounded-md transition-colors cursor-pointer">
+                  <Type className="w-4 h-4 text-gray-600" />
+                  <div
+                    className="h-0.5 w-full mt-0.5 rounded-full"
+                    style={{ backgroundColor: currentFormat.textColor }}
+                  />
+                </div>
+              </div>
+
+              <div className="relative">
+                <input
+                  type="color"
+                  value={currentFormat.bgColor === 'transparent' ? '#ffffff' : currentFormat.bgColor}
+                  onChange={(e) => execCommand('hiliteColor', e.target.value)}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                  title="Highlight color"
+                />
+                <div className="p-2 hover:bg-gray-50 rounded-md transition-colors cursor-pointer">
+                  <Palette className="w-4 h-4 text-gray-600" />
+                </div>
               </div>
             </div>
 
-            {/* Background Color */}
-            <div className="relative">
-              <input
-                type="color"
-                value={currentFormat.bgColor === 'transparent' ? '#ffffff' : currentFormat.bgColor}
-                onChange={(e) => execCommand('hiliteColor', e.target.value)}
-                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                title="Highlight color"
-              />
-              <div className="p-1.5 hover:bg-gray-100 rounded transition-colors cursor-pointer">
-                <Palette className="w-4 h-4 text-gray-600" />
-              </div>
-            </div>
-
-            <div className="w-px h-5 bg-gray-300 mx-1" />
+            <div className="w-px h-6 bg-gray-200 mx-1" />
 
             {/* Alignment */}
-            <button
-              onClick={() => execCommand('justifyLeft')}
-              className={clsx(
-                'p-1.5 rounded transition-colors',
-                currentFormat.textAlign === 'left' ? 'bg-blue-100 text-blue-700' : 'hover:bg-gray-100 text-gray-600'
-              )}
-              title="Align left"
-            >
-              <AlignLeft className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => execCommand('justifyCenter')}
-              className={clsx(
-                'p-1.5 rounded transition-colors',
-                currentFormat.textAlign === 'center' ? 'bg-blue-100 text-blue-700' : 'hover:bg-gray-100 text-gray-600'
-              )}
-              title="Align center"
-            >
-              <AlignCenter className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => execCommand('justifyRight')}
-              className={clsx(
-                'p-1.5 rounded transition-colors',
-                currentFormat.textAlign === 'right' ? 'bg-blue-100 text-blue-700' : 'hover:bg-gray-100 text-gray-600'
-              )}
-              title="Align right"
-            >
-              <AlignRight className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => execCommand('justifyFull')}
-              className={clsx(
-                'p-1.5 rounded transition-colors',
-                currentFormat.textAlign === 'justify' ? 'bg-blue-100 text-blue-700' : 'hover:bg-gray-100 text-gray-600'
-              )}
-              title="Justify"
-            >
-              <AlignJustify className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-0.5 bg-white rounded-lg border border-gray-200/80 shadow-sm p-0.5">
+              <button
+                onClick={() => execCommand('justifyLeft')}
+                className={clsx(
+                  'p-2 rounded-md transition-all duration-200',
+                  currentFormat.textAlign === 'left' ? 'bg-indigo-100 text-indigo-700' : 'hover:bg-gray-50 text-gray-600'
+                )}
+                title="Align left"
+              >
+                <AlignLeft className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => execCommand('justifyCenter')}
+                className={clsx(
+                  'p-2 rounded-md transition-all duration-200',
+                  currentFormat.textAlign === 'center' ? 'bg-indigo-100 text-indigo-700' : 'hover:bg-gray-50 text-gray-600'
+                )}
+                title="Align center"
+              >
+                <AlignCenter className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => execCommand('justifyRight')}
+                className={clsx(
+                  'p-2 rounded-md transition-all duration-200',
+                  currentFormat.textAlign === 'right' ? 'bg-indigo-100 text-indigo-700' : 'hover:bg-gray-50 text-gray-600'
+                )}
+                title="Align right"
+              >
+                <AlignRight className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => execCommand('justifyFull')}
+                className={clsx(
+                  'p-2 rounded-md transition-all duration-200',
+                  currentFormat.textAlign === 'justify' ? 'bg-indigo-100 text-indigo-700' : 'hover:bg-gray-50 text-gray-600'
+                )}
+                title="Justify"
+              >
+                <AlignJustify className="w-4 h-4" />
+              </button>
+            </div>
 
-            <div className="w-px h-5 bg-gray-300 mx-1" />
+            <div className="w-px h-6 bg-gray-200 mx-1" />
 
             {/* Lists */}
-            <button
-              onClick={() => execCommand('insertOrderedList')}
-              className="p-1.5 hover:bg-gray-100 rounded transition-colors text-gray-600"
-              title="Numbered list"
-            >
-              <ListOrdered className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => execCommand('insertUnorderedList')}
-              className="p-1.5 hover:bg-gray-100 rounded transition-colors text-gray-600"
-              title="Bulleted list"
-            >
-              <List className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-0.5 bg-white rounded-lg border border-gray-200/80 shadow-sm p-0.5">
+              <button
+                onClick={() => execCommand('insertOrderedList')}
+                className="p-2 hover:bg-gray-50 rounded-md transition-colors text-gray-600"
+                title="Numbered list"
+              >
+                <ListOrdered className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => execCommand('insertUnorderedList')}
+                className="p-2 hover:bg-gray-50 rounded-md transition-colors text-gray-600"
+                title="Bulleted list"
+              >
+                <List className="w-4 h-4" />
+              </button>
+            </div>
 
-            <div className="w-px h-5 bg-gray-300 mx-1" />
+            <div className="w-px h-6 bg-gray-200 mx-1" />
 
             {/* Insert Placeholder Button */}
             <button
-              onMouseDown={(e) => {
-                // Prevent the button click from stealing focus
-                e.preventDefault()
-              }}
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
-                // Save current selection before opening dropdown
                 const selection = window.getSelection()
                 if (selection && selection.rangeCount > 0) {
                   const range = selection.getRangeAt(0)
@@ -1127,7 +1158,6 @@ export default function LetterBuilder() {
                     y: rect.bottom + 5 || 200,
                   })
                 } else {
-                  // If no selection, position dropdown in center
                   setPlaceholderDropdownPosition({
                     x: window.innerWidth / 2 - 160,
                     y: 200,
@@ -1138,10 +1168,10 @@ export default function LetterBuilder() {
               }}
               disabled={tableColumns.length === 0}
               className={clsx(
-                'flex items-center gap-1 px-2 py-1 text-sm font-medium rounded transition-colors',
+                'flex items-center gap-2 px-3 py-1.5 text-sm font-medium rounded-lg transition-all duration-200',
                 tableColumns.length > 0
-                  ? 'text-blue-600 hover:bg-blue-50'
-                  : 'text-gray-400 cursor-not-allowed'
+                  ? 'bg-gradient-to-r from-indigo-500 to-purple-500 text-white shadow-md shadow-indigo-200/50 hover:shadow-lg hover:-translate-y-0.5'
+                  : 'bg-gray-100 text-gray-400 cursor-not-allowed'
               )}
               title="Insert placeholder (type @ in editor)"
             >
@@ -1154,11 +1184,11 @@ export default function LetterBuilder() {
         {/* Main Content Area */}
         <div className="flex-1 flex overflow-hidden">
           {/* Document Canvas */}
-          <div className="flex-1 overflow-auto bg-gray-200 flex justify-center py-8">
+          <div className="flex-1 overflow-auto bg-gradient-to-br from-slate-100 via-gray-100 to-slate-200 flex justify-center py-8 px-4">
             <DroppableEditor id="document-editor">
               <div
                 ref={documentRef}
-                className="bg-white shadow-lg relative"
+                className="bg-white shadow-2xl shadow-gray-300/50 relative rounded-sm"
                 style={{
                   width: `${pageDimensions.width * (zoom / 100)}px`,
                   minHeight: `${pageDimensions.height * (zoom / 100)}px`,
@@ -1166,7 +1196,7 @@ export default function LetterBuilder() {
                   transformOrigin: 'top center',
                 }}
               >
-                {/* Letterhead Background Image */}
+                {/* Letterhead Background */}
                 {letterhead.enabled && letterhead.backgroundImage && (
                   <div
                     className="absolute inset-0 pointer-events-none"
@@ -1192,7 +1222,7 @@ export default function LetterBuilder() {
                   onSelect={updateCurrentFormat}
                   className="outline-none leading-relaxed relative z-10"
                   style={{
-                    padding: `${pageMargins.top * (zoom / 100)}px ${pageMargins.right * (zoom / 100)}px ${pageMargins.bottom * (zoom / 100)}px ${pageMargins.left * (zoom / 100)}px`,
+                    padding: `${(pageMargins.top + (letterhead.enabled ? letterhead.contentTopOffset : 0)) * (zoom / 100)}px ${pageMargins.right * (zoom / 100)}px ${pageMargins.bottom * (zoom / 100)}px ${pageMargins.left * (zoom / 100)}px`,
                     fontFamily: 'Arial, sans-serif',
                     fontSize: `${editorFontSize}px`,
                     lineHeight: 1.75,
@@ -1205,23 +1235,27 @@ export default function LetterBuilder() {
 
           {/* Side Panel */}
           {showSidePanel && (
-            <div className="w-72 bg-white border-l border-gray-200 flex flex-col overflow-hidden">
+            <div className="w-80 bg-white border-l border-gray-200/80 flex flex-col overflow-hidden shadow-lg">
               {/* Panel Tabs */}
-              <div className="flex border-b border-gray-200 bg-gray-50">
+              <div className="flex border-b border-gray-200 bg-gradient-to-r from-gray-50 to-slate-50">
                 {[
-                  { id: 'data', label: 'Data', icon: Database },
-                  { id: 'layout', label: 'Layout', icon: Layout },
-                  { id: 'page', label: 'Page', icon: FileType },
+                  { id: 'data', label: 'Data', icon: Database, color: 'indigo' },
+                  { id: 'layout', label: 'Layout', icon: Layout, color: 'purple' },
+                  { id: 'page', label: 'Page', icon: Settings2, color: 'pink' },
                 ].map(tab => (
                   <button
                     key={tab.id}
                     onClick={() => setActivePanelTab(tab.id as any)}
                     className={clsx(
-                      'flex-1 flex flex-col items-center gap-1 py-2.5 text-xs font-medium transition-all border-b-2',
+                      'flex-1 flex flex-col items-center gap-1.5 py-3 text-xs font-medium transition-all duration-200 border-b-2',
                       activePanelTab === tab.id
-                        ? 'text-blue-600 border-blue-600 bg-white'
-                        : 'text-gray-500 border-transparent hover:text-gray-700 hover:bg-gray-100'
+                        ? `text-${tab.color}-600 border-${tab.color}-500 bg-white`
+                        : 'text-gray-500 border-transparent hover:text-gray-700 hover:bg-white/50'
                     )}
+                    style={activePanelTab === tab.id ? {
+                      color: tab.color === 'indigo' ? '#4f46e5' : tab.color === 'purple' ? '#9333ea' : '#ec4899',
+                      borderColor: tab.color === 'indigo' ? '#6366f1' : tab.color === 'purple' ? '#a855f7' : '#f472b6',
+                    } : {}}
                   >
                     <tab.icon className="w-4 h-4" />
                     {tab.label}
@@ -1233,101 +1267,199 @@ export default function LetterBuilder() {
               <div className="flex-1 overflow-y-auto p-4">
                 {/* Data Tab */}
                 {activePanelTab === 'data' && (
-                  <div className="space-y-4">
-                    {/* Database Selection */}
+                  <div className="space-y-5">
+                    {/* Data Source Selection */}
                     <div>
                       <button
                         onClick={() => toggleSection('database')}
-                        className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-2"
+                        className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-3"
                       >
                         <span className="flex items-center gap-2">
-                          <Database className="w-4 h-4 text-gray-500" />
+                          <div className="w-6 h-6 rounded-lg bg-indigo-100 flex items-center justify-center">
+                            <Database className="w-3.5 h-3.5 text-indigo-600" />
+                          </div>
                           Data Source
                         </span>
-                        {expandedSections.database ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                        {expandedSections.database ? <ChevronDown className="w-4 h-4 text-gray-400" /> : <ChevronRight className="w-4 h-4 text-gray-400" />}
                       </button>
 
                       {expandedSections.database && (
                         <div className="space-y-3">
-                          <select
-                            value={databaseId || ''}
-                            onChange={(e) => {
-                              const newDbId = e.target.value ? Number(e.target.value) : null
-                              setDatabaseId(newDbId)
-                              setTableColumns([])
-                              setHasUnsavedChanges(true)
-                            }}
-                            className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                          >
-                            <option value="">Select database...</option>
-                            {databases.map((db: MetabaseDatabase) => (
-                              <option key={db.id} value={db.id}>{db.name}</option>
-                            ))}
-                          </select>
+                          {/* Data Source Type Toggle */}
+                          <div className="flex rounded-xl border border-gray-200 p-1 bg-gray-50">
+                            <button
+                              onClick={() => {
+                                setDataSourceType('table')
+                                setTableColumns([])
+                                setHasUnsavedChanges(true)
+                              }}
+                              className={clsx(
+                                'flex-1 flex items-center justify-center gap-2 py-2 px-3 text-xs font-medium rounded-lg transition-all duration-200',
+                                dataSourceType === 'table'
+                                  ? 'bg-white text-indigo-600 shadow-sm'
+                                  : 'text-gray-500 hover:text-gray-700'
+                              )}
+                            >
+                              <Table2 className="w-3.5 h-3.5" />
+                              Database
+                            </button>
+                            <button
+                              onClick={() => {
+                                setDataSourceType('visualization')
+                                setTableColumns([])
+                                setHasUnsavedChanges(true)
+                              }}
+                              className={clsx(
+                                'flex-1 flex items-center justify-center gap-2 py-2 px-3 text-xs font-medium rounded-lg transition-all duration-200',
+                                dataSourceType === 'visualization'
+                                  ? 'bg-white text-indigo-600 shadow-sm'
+                                  : 'text-gray-500 hover:text-gray-700'
+                              )}
+                            >
+                              <BarChart3 className="w-3.5 h-3.5" />
+                              Visualization
+                            </button>
+                          </div>
 
-                          {databaseId && databaseMetadata && (
-                            <div className="text-xs text-gray-500 flex items-center gap-1.5 p-2 bg-green-50 rounded-lg border border-green-200">
-                              <div className="w-2 h-2 bg-green-500 rounded-full" />
-                              <span>
-                                {totalTableCount} tables, {totalColumnCount.toLocaleString()} fields
-                              </span>
-                            </div>
+                          {/* Database Selection */}
+                          {dataSourceType === 'table' && (
+                            <>
+                              <select
+                                value={databaseId || ''}
+                                onChange={(e) => {
+                                  const newDbId = e.target.value ? Number(e.target.value) : null
+                                  setDatabaseId(newDbId)
+                                  setTableColumns([])
+                                  setHasUnsavedChanges(true)
+                                }}
+                                className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 bg-white shadow-sm"
+                              >
+                                <option value="">Select database...</option>
+                                {databases.map((db: MetabaseDatabase) => (
+                                  <option key={db.id} value={db.id}>{db.name}</option>
+                                ))}
+                              </select>
+
+                              {databaseId && databaseMetadata && (
+                                <div className="flex items-center gap-2 p-3 bg-gradient-to-r from-emerald-50 to-green-50 rounded-xl border border-emerald-200/80">
+                                  <div className="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center">
+                                    <Check className="w-4 h-4 text-emerald-600" />
+                                  </div>
+                                  <div>
+                                    <p className="text-xs font-medium text-emerald-700">Connected</p>
+                                    <p className="text-xs text-emerald-600">{totalTableCount} tables, {totalColumnCount.toLocaleString()} fields</p>
+                                  </div>
+                                </div>
+                              )}
+                              {isLargeDatabase && (
+                                <div className="p-3 bg-amber-50 rounded-xl border border-amber-200/80">
+                                  <p className="text-xs text-amber-700 font-medium">Large database detected</p>
+                                  <p className="text-xs text-amber-600 mt-0.5">Type to search fields for better performance</p>
+                                </div>
+                              )}
+                            </>
                           )}
-                          {isLargeDatabase && (
-                            <div className="text-xs text-amber-700 p-2 bg-amber-50 rounded-lg border border-amber-200">
-                              Large database detected. Type to search fields.
-                            </div>
+
+                          {/* Visualization Selection */}
+                          {dataSourceType === 'visualization' && (
+                            <>
+                              <select
+                                value={visualizationId || ''}
+                                onChange={(e) => {
+                                  const newVizId = e.target.value ? Number(e.target.value) : null
+                                  setVisualizationId(newVizId)
+                                  setTableColumns([])
+                                  setHasUnsavedChanges(true)
+                                }}
+                                className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 bg-white shadow-sm"
+                              >
+                                <option value="">Select visualization...</option>
+                                {visualizations.map((viz: Visualization) => (
+                                  <option key={viz.id} value={viz.id}>{viz.name}</option>
+                                ))}
+                              </select>
+
+                              {visualizationId && isLoadingVizColumns && (
+                                <div className="flex items-center gap-2 p-3 bg-blue-50 rounded-xl border border-blue-200/80">
+                                  <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
+                                  <span className="text-xs text-blue-600 font-medium">Loading columns...</span>
+                                </div>
+                              )}
+
+                              {visualizationId && visualizationColumnsData && !isLoadingVizColumns && (
+                                <div className="flex items-center gap-2 p-3 bg-gradient-to-r from-emerald-50 to-green-50 rounded-xl border border-emerald-200/80">
+                                  <div className="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center">
+                                    <Check className="w-4 h-4 text-emerald-600" />
+                                  </div>
+                                  <div>
+                                    <p className="text-xs font-medium text-emerald-700">Connected</p>
+                                    <p className="text-xs text-emerald-600">{visualizationColumnsData.columns.length} fields available</p>
+                                  </div>
+                                </div>
+                              )}
+
+                              <div className="p-3 bg-gradient-to-r from-indigo-50 to-purple-50 rounded-xl border border-indigo-200/80">
+                                <p className="text-xs text-indigo-700 font-medium">Pro tip</p>
+                                <p className="text-xs text-indigo-600 mt-0.5">Visualizations let you use complex queries with JOINs</p>
+                              </div>
+                            </>
                           )}
                         </div>
                       )}
                     </div>
 
-                    {/* Columns */}
-                    {totalColumnCount > 0 && (
+                    {/* Columns/Fields */}
+                    {(totalColumnCount > 0 || tableColumns.length > 0) && (
                       <div>
                         <button
                           onClick={() => toggleSection('columns')}
-                          className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-2"
+                          className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-3"
                         >
                           <span className="flex items-center gap-2">
-                            <Columns className="w-4 h-4 text-gray-500" />
-                            Fields
-                            <span className="text-xs font-normal text-gray-400">({totalColumnCount.toLocaleString()})</span>
+                            <div className="w-6 h-6 rounded-lg bg-purple-100 flex items-center justify-center">
+                              <Columns className="w-3.5 h-3.5 text-purple-600" />
+                            </div>
+                            Available Fields
+                            <span className="text-xs font-normal px-2 py-0.5 bg-gray-100 text-gray-500 rounded-full">
+                              {dataSourceType === 'visualization' ? tableColumns.length : totalColumnCount.toLocaleString()}
+                            </span>
                           </span>
-                          {expandedSections.columns ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                          {expandedSections.columns ? <ChevronDown className="w-4 h-4 text-gray-400" /> : <ChevronRight className="w-4 h-4 text-gray-400" />}
                         </button>
 
                         {expandedSections.columns && (
-                          <div className="space-y-2">
+                          <div className="space-y-3">
                             <div className="relative">
-                              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
                               <input
                                 type="text"
                                 value={columnSearch}
                                 onChange={(e) => setColumnSearch(e.target.value)}
-                                placeholder={isLargeDatabase ? "Type to search fields..." : "Search fields..."}
-                                className="w-full pl-8 pr-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500"
+                                placeholder={isLargeDatabase && dataSourceType === 'table' ? "Type to search fields..." : "Search fields..."}
+                                className="w-full pl-9 pr-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 bg-white shadow-sm"
                               />
                             </div>
 
-                            {/* Large database - show search prompt */}
-                            {isLargeDatabase && columnSearch.length < 2 && (
-                              <div className="text-center py-6 text-gray-500">
-                                <Search className="w-8 h-8 mx-auto mb-2 text-gray-300" />
-                                <p className="text-sm">Type at least 2 characters to search</p>
+                            {/* Large database search prompt */}
+                            {isLargeDatabase && dataSourceType === 'table' && columnSearch.length < 2 && (
+                              <div className="text-center py-8">
+                                <div className="w-12 h-12 rounded-2xl bg-gray-100 flex items-center justify-center mx-auto mb-3">
+                                  <Search className="w-6 h-6 text-gray-400" />
+                                </div>
+                                <p className="text-sm font-medium text-gray-600">Type to search</p>
                                 <p className="text-xs text-gray-400 mt-1">{totalColumnCount.toLocaleString()} fields available</p>
                               </div>
                             )}
 
                             {/* Results info */}
                             {filteredColumns.length > 0 && (
-                              <div className="text-xs text-gray-500 flex items-center justify-between">
-                                <span>Showing {filteredColumns.length} fields{hasMoreResults ? ` (of ${totalColumnCount.toLocaleString()})` : ''}</span>
-                                {hasMoreResults && <span className="text-amber-600">Refine search for more</span>}
+                              <div className="flex items-center justify-between text-xs px-1">
+                                <span className="text-gray-500">Showing {filteredColumns.length} fields</span>
+                                {hasMoreResults && <span className="text-amber-600 font-medium">Refine search</span>}
                               </div>
                             )}
 
-                            {/* Column list - use virtualization for better performance */}
+                            {/* Column list */}
                             {filteredColumns.length > 0 && (
                               <VirtualizedColumnList
                                 columns={filteredColumns}
@@ -1338,13 +1470,13 @@ export default function LetterBuilder() {
 
                             {/* No results */}
                             {columnSearch.length >= 2 && filteredColumns.length === 0 && (
-                              <div className="text-center py-4 text-gray-500">
-                                <p className="text-sm">No fields found for "{columnSearch}"</p>
+                              <div className="text-center py-6">
+                                <p className="text-sm text-gray-500">No fields found for "{columnSearch}"</p>
                               </div>
                             )}
 
-                            <p className="text-xs text-gray-400 flex items-center gap-1">
-                              <Move className="w-3 h-3" />
+                            <p className="text-xs text-gray-400 flex items-center gap-1.5 px-1">
+                              <Grip className="w-3 h-3" />
                               Click + or type @ in editor to insert
                             </p>
                           </div>
@@ -1352,41 +1484,48 @@ export default function LetterBuilder() {
                       </div>
                     )}
 
-                    {/* Placeholders */}
+                    {/* Used Placeholders */}
                     {placeholders.length > 0 && (
                       <div>
                         <button
                           onClick={() => toggleSection('placeholders')}
-                          className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-2"
+                          className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-3"
                         >
                           <span className="flex items-center gap-2">
-                            Placeholders Used
-                            <span className="text-xs font-normal text-gray-400">({placeholders.length})</span>
+                            <div className="w-6 h-6 rounded-lg bg-pink-100 flex items-center justify-center">
+                              <Type className="w-3.5 h-3.5 text-pink-600" />
+                            </div>
+                            Used Placeholders
+                            <span className="text-xs font-normal px-2 py-0.5 bg-pink-100 text-pink-600 rounded-full">
+                              {placeholders.length}
+                            </span>
                           </span>
-                          {expandedSections.placeholders ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                          {expandedSections.placeholders ? <ChevronDown className="w-4 h-4 text-gray-400" /> : <ChevronRight className="w-4 h-4 text-gray-400" />}
                         </button>
 
                         {expandedSections.placeholders && (
                           <div className="space-y-2">
                             {placeholders.map((placeholder) => (
-                              <div key={placeholder.name} className="p-2 bg-gray-50 rounded-lg">
-                                <div className="flex items-center justify-between mb-1">
-                                  <code className="text-xs font-medium text-blue-600">@{'{' + placeholder.name + '}'}</code>
+                              <div key={placeholder.name} className="p-3 bg-gradient-to-r from-gray-50 to-slate-50 rounded-xl border border-gray-200/80">
+                                <div className="flex items-center justify-between mb-2">
+                                  <code className="text-xs font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md">
+                                    @{'{' + placeholder.name + '}'}
+                                  </code>
                                   <button
                                     onClick={() => removePlaceholder(placeholder.name)}
-                                    className="p-0.5 hover:bg-gray-200 rounded"
+                                    className="p-1 hover:bg-red-100 rounded-lg transition-colors group"
                                   >
-                                    <X className="w-3 h-3 text-gray-400" />
+                                    <X className="w-3.5 h-3.5 text-gray-400 group-hover:text-red-500" />
                                   </button>
                                 </div>
-                                <div className="flex gap-1">
+                                <div className="flex gap-2">
                                   <select
                                     value={placeholder.type}
                                     onChange={(e) => updatePlaceholder(placeholder.name, {
                                       type: e.target.value as 'database' | 'manual',
                                       scope: e.target.value === 'manual' ? 'global' : undefined,
                                     })}
-                                    className="flex-1 px-2 py-1 text-xs border border-gray-200 rounded"
+                                    className="flex-1 px-2 py-1.5 text-xs border border-gray-200 rounded-lg bg-white"
                                   >
                                     <option value="database">Database</option>
                                     <option value="manual">Manual</option>
@@ -1397,7 +1536,7 @@ export default function LetterBuilder() {
                                       onChange={(e) => updatePlaceholder(placeholder.name, {
                                         scope: e.target.value as 'global' | 'per_employee',
                                       })}
-                                      className="flex-1 px-2 py-1 text-xs border border-gray-200 rounded"
+                                      className="flex-1 px-2 py-1.5 text-xs border border-gray-200 rounded-lg bg-white"
                                     >
                                       <option value="global">Global</option>
                                       <option value="per_employee">Per Row</option>
@@ -1415,48 +1554,54 @@ export default function LetterBuilder() {
 
                 {/* Layout Tab */}
                 {activePanelTab === 'layout' && (
-                  <div className="space-y-4">
-                    {/* Letterhead Background Section */}
+                  <div className="space-y-5">
+                    {/* Letterhead Section */}
                     <div>
                       <button
                         onClick={() => toggleSection('letterhead')}
-                        className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-2"
+                        className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-3"
                       >
                         <span className="flex items-center gap-2">
-                          <ImageIcon className="w-4 h-4 text-gray-500" />
+                          <div className="w-6 h-6 rounded-lg bg-purple-100 flex items-center justify-center">
+                            <ImageIcon className="w-3.5 h-3.5 text-purple-600" />
+                          </div>
                           Letterhead Background
                         </span>
-                        {expandedSections.letterhead ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                        {expandedSections.letterhead ? <ChevronDown className="w-4 h-4 text-gray-400" /> : <ChevronRight className="w-4 h-4 text-gray-400" />}
                       </button>
 
                       {expandedSections.letterhead && (
                         <div className="space-y-3">
-                          {/* Letterhead Image Preview/Upload */}
                           {letterhead.backgroundImage ? (
-                            <div className="relative">
+                            <div className="relative group">
                               <img
                                 src={letterhead.backgroundImage}
                                 alt="Letterhead"
-                                className="w-full h-auto rounded-lg border border-gray-200 object-contain"
-                                style={{ maxHeight: '200px' }}
+                                className="w-full h-auto rounded-xl border border-gray-200 object-contain shadow-sm"
+                                style={{ maxHeight: '180px' }}
                               />
-                              <button
-                                onClick={removeLetterhead}
-                                className="absolute top-1 right-1 p-1 bg-red-500 text-white rounded-full hover:bg-red-600 transition-colors"
-                                title="Remove letterhead"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
+                              <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity rounded-xl flex items-center justify-center">
+                                <button
+                                  onClick={removeLetterhead}
+                                  className="p-2 bg-red-500 text-white rounded-xl hover:bg-red-600 transition-colors shadow-lg"
+                                  title="Remove letterhead"
+                                >
+                                  <Trash2 className="w-5 h-5" />
+                                </button>
+                              </div>
                             </div>
                           ) : (
                             <button
                               onClick={() => letterheadInputRef.current?.click()}
-                              className="w-full flex flex-col items-center justify-center gap-2 p-6 border-2 border-dashed border-gray-300 rounded-lg hover:border-blue-400 hover:bg-blue-50/50 transition-colors"
+                              className="w-full flex flex-col items-center justify-center gap-3 p-8 border-2 border-dashed border-gray-300 rounded-xl hover:border-indigo-400 hover:bg-indigo-50/30 transition-all duration-200 group"
                             >
-                              <Upload className="w-8 h-8 text-gray-400" />
-                              <span className="text-sm font-medium text-gray-600">Upload Letterhead</span>
-                              <span className="text-xs text-gray-400">Full page background image</span>
-                              <span className="text-xs text-gray-400">PNG, JPG up to 10MB</span>
+                              <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-purple-100 to-indigo-100 flex items-center justify-center group-hover:scale-110 transition-transform">
+                                <Upload className="w-7 h-7 text-indigo-500" />
+                              </div>
+                              <div className="text-center">
+                                <span className="text-sm font-medium text-gray-700 block">Upload Letterhead</span>
+                                <span className="text-xs text-gray-400 mt-1 block">PNG, JPG up to 10MB</span>
+                              </div>
                             </button>
                           )}
                           <input
@@ -1467,86 +1612,116 @@ export default function LetterBuilder() {
                             className="hidden"
                           />
 
-                          {/* Letterhead Settings */}
                           {letterhead.backgroundImage && (
-                            <>
+                            <div className="space-y-4 pt-2">
                               <div className="flex items-center justify-between">
-                                <label className="text-xs text-gray-600">Enable letterhead</label>
+                                <label className="text-sm text-gray-600 font-medium">Enable letterhead</label>
                                 <button
                                   onClick={() => {
                                     setLetterhead(prev => ({ ...prev, enabled: !prev.enabled }))
                                     setHasUnsavedChanges(true)
                                   }}
                                   className={clsx(
-                                    'relative w-10 h-5 rounded-full transition-colors',
-                                    letterhead.enabled ? 'bg-blue-500' : 'bg-gray-300'
+                                    'relative w-12 h-6 rounded-full transition-colors duration-200',
+                                    letterhead.enabled ? 'bg-indigo-500' : 'bg-gray-300'
                                   )}
                                 >
                                   <span
                                     className={clsx(
-                                      'absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform',
-                                      letterhead.enabled ? 'translate-x-5' : 'translate-x-0.5'
+                                      'absolute top-0.5 w-5 h-5 bg-white rounded-full shadow-sm transition-transform duration-200',
+                                      letterhead.enabled ? 'translate-x-6' : 'translate-x-0.5'
                                     )}
                                   />
                                 </button>
                               </div>
 
                               <div>
-                                <label className="block text-xs text-gray-600 mb-1">Background opacity (%)</label>
-                                <div className="flex items-center gap-2">
-                                  <input
-                                    type="range"
-                                    value={letterhead.opacity}
-                                    onChange={(e) => {
-                                      setLetterhead(prev => ({ ...prev, opacity: Number(e.target.value) }))
-                                      setHasUnsavedChanges(true)
-                                    }}
-                                    min={10}
-                                    max={100}
-                                    className="flex-1"
-                                  />
-                                  <span className="text-xs text-gray-600 w-8 text-right">{letterhead.opacity}%</span>
-                                </div>
+                                <label className="flex items-center justify-between text-sm text-gray-600 font-medium mb-2">
+                                  <span>Opacity</span>
+                                  <span className="text-indigo-600">{letterhead.opacity}%</span>
+                                </label>
+                                <input
+                                  type="range"
+                                  value={letterhead.opacity}
+                                  onChange={(e) => {
+                                    setLetterhead(prev => ({ ...prev, opacity: Number(e.target.value) }))
+                                    setHasUnsavedChanges(true)
+                                  }}
+                                  min={10}
+                                  max={100}
+                                  className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-500"
+                                />
                               </div>
-                            </>
+
+                              <div>
+                                <label className="flex items-center justify-between text-sm text-gray-600 font-medium mb-2">
+                                  <span>Content Top Offset</span>
+                                  <span className="text-indigo-600">{letterhead.contentTopOffset}px</span>
+                                </label>
+                                <input
+                                  type="range"
+                                  value={letterhead.contentTopOffset}
+                                  onChange={(e) => {
+                                    setLetterhead(prev => ({ ...prev, contentTopOffset: Number(e.target.value) }))
+                                    setHasUnsavedChanges(true)
+                                  }}
+                                  min={0}
+                                  max={300}
+                                  className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-500"
+                                />
+                                <p className="text-xs text-gray-500 mt-1">
+                                  Extra space from top margin to avoid letterhead overlap
+                                </p>
+                              </div>
+                            </div>
                           )}
                         </div>
                       )}
                     </div>
 
-                    {/* Info text */}
-                    <div className="p-3 bg-blue-50 rounded-lg">
-                      <p className="text-xs text-blue-700">
-                        Upload your letterhead design as a full-page background image. The image will cover the entire letter and your content will appear on top.
-                      </p>
+                    {/* Info */}
+                    <div className="p-4 bg-gradient-to-r from-indigo-50 to-purple-50 rounded-xl border border-indigo-200/80">
+                      <div className="flex gap-3">
+                        <div className="w-8 h-8 rounded-lg bg-indigo-100 flex items-center justify-center flex-shrink-0">
+                          <Sparkles className="w-4 h-4 text-indigo-600" />
+                        </div>
+                        <p className="text-xs text-indigo-700 leading-relaxed">
+                          Upload your letterhead design as a full-page background. Your letter content will appear on top of the image.
+                        </p>
+                      </div>
                     </div>
                   </div>
                 )}
 
                 {/* Page Tab */}
                 {activePanelTab === 'page' && (
-                  <div className="space-y-4">
+                  <div className="space-y-5">
                     {/* Page Size */}
                     <div>
                       <button
                         onClick={() => toggleSection('pageSize')}
-                        className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-2"
+                        className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-3"
                       >
-                        <span>Page Size</span>
-                        {expandedSections.pageSize ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                        <span className="flex items-center gap-2">
+                          <div className="w-6 h-6 rounded-lg bg-pink-100 flex items-center justify-center">
+                            <FileType className="w-3.5 h-3.5 text-pink-600" />
+                          </div>
+                          Page Size
+                        </span>
+                        {expandedSections.pageSize ? <ChevronDown className="w-4 h-4 text-gray-400" /> : <ChevronRight className="w-4 h-4 text-gray-400" />}
                       </button>
 
                       {expandedSections.pageSize && (
                         <div className="space-y-3">
-                          <div className="space-y-1">
+                          <div className="space-y-2">
                             {Object.entries(PAGE_SIZES).map(([key, value]) => (
                               <label
                                 key={key}
                                 className={clsx(
-                                  'flex items-center gap-2 p-2 rounded-lg border cursor-pointer transition-all',
+                                  'flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-all duration-200',
                                   pageSize === key
-                                    ? 'border-blue-500 bg-blue-50'
-                                    : 'border-gray-200 hover:border-gray-300'
+                                    ? 'border-indigo-400 bg-indigo-50 ring-2 ring-indigo-500/20'
+                                    : 'border-gray-200 hover:border-gray-300 bg-white hover:bg-gray-50'
                                 )}
                               >
                                 <input
@@ -1558,15 +1733,18 @@ export default function LetterBuilder() {
                                     setPageSize(key as 'A4' | 'Letter' | 'Legal')
                                     setHasUnsavedChanges(true)
                                   }}
-                                  className="w-4 h-4 text-blue-600"
+                                  className="w-4 h-4 text-indigo-600 focus:ring-indigo-500"
                                 />
-                                <span className="text-sm text-gray-700">{value.label}</span>
+                                <div className="flex-1">
+                                  <span className="text-sm font-medium text-gray-700">{value.label}</span>
+                                  <span className="text-xs text-gray-400 ml-2">{value.desc}</span>
+                                </div>
                               </label>
                             ))}
                           </div>
 
-                          <div>
-                            <label className="block text-xs font-medium text-gray-600 mb-2">Orientation</label>
+                          <div className="pt-2">
+                            <label className="block text-sm font-medium text-gray-600 mb-2">Orientation</label>
                             <div className="flex gap-2">
                               <button
                                 onClick={() => {
@@ -1574,13 +1752,13 @@ export default function LetterBuilder() {
                                   setHasUnsavedChanges(true)
                                 }}
                                 className={clsx(
-                                  'flex-1 flex items-center justify-center gap-2 py-2 text-sm border rounded-lg transition-all',
+                                  'flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium border rounded-xl transition-all duration-200',
                                   pageOrientation === 'portrait'
-                                    ? 'border-blue-500 bg-blue-50 text-blue-700'
-                                    : 'border-gray-200 text-gray-600 hover:border-gray-300'
+                                    ? 'border-indigo-400 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-500/20'
+                                    : 'border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50'
                                 )}
                               >
-                                <div className="w-3 h-4 border-2 border-current rounded-sm" />
+                                <div className="w-4 h-5 border-2 border-current rounded" />
                                 Portrait
                               </button>
                               <button
@@ -1589,13 +1767,13 @@ export default function LetterBuilder() {
                                   setHasUnsavedChanges(true)
                                 }}
                                 className={clsx(
-                                  'flex-1 flex items-center justify-center gap-2 py-2 text-sm border rounded-lg transition-all',
+                                  'flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium border rounded-xl transition-all duration-200',
                                   pageOrientation === 'landscape'
-                                    ? 'border-blue-500 bg-blue-50 text-blue-700'
-                                    : 'border-gray-200 text-gray-600 hover:border-gray-300'
+                                    ? 'border-indigo-400 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-500/20'
+                                    : 'border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50'
                                 )}
                               >
-                                <div className="w-4 h-3 border-2 border-current rounded-sm" />
+                                <div className="w-5 h-4 border-2 border-current rounded" />
                                 Landscape
                               </button>
                             </div>
@@ -1608,17 +1786,22 @@ export default function LetterBuilder() {
                     <div>
                       <button
                         onClick={() => toggleSection('margins')}
-                        className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-2"
+                        className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-3"
                       >
-                        <span>Margins (px)</span>
-                        {expandedSections.margins ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                        <span className="flex items-center gap-2">
+                          <div className="w-6 h-6 rounded-lg bg-amber-100 flex items-center justify-center">
+                            <Move className="w-3.5 h-3.5 text-amber-600" />
+                          </div>
+                          Margins (px)
+                        </span>
+                        {expandedSections.margins ? <ChevronDown className="w-4 h-4 text-gray-400" /> : <ChevronRight className="w-4 h-4 text-gray-400" />}
                       </button>
 
                       {expandedSections.margins && (
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-2 gap-3">
                           {['top', 'right', 'bottom', 'left'].map((side) => (
                             <div key={side}>
-                              <label className="block text-xs text-gray-500 mb-1 capitalize">{side}</label>
+                              <label className="block text-xs text-gray-500 mb-1.5 capitalize font-medium">{side}</label>
                               <input
                                 type="number"
                                 value={pageMargins[side as keyof typeof pageMargins]}
@@ -1626,7 +1809,7 @@ export default function LetterBuilder() {
                                   setPageMargins({ ...pageMargins, [side]: Number(e.target.value) })
                                   setHasUnsavedChanges(true)
                                 }}
-                                className="w-full px-2 py-1.5 text-sm border border-gray-200 rounded-lg"
+                                className="w-full px-3 py-2 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 bg-white"
                               />
                             </div>
                           ))}
@@ -1636,18 +1819,23 @@ export default function LetterBuilder() {
 
                     {/* Zoom */}
                     <div>
-                      <label className="block text-sm font-semibold text-gray-900 mb-2">Zoom</label>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="range"
-                          min="50"
-                          max="200"
-                          value={zoom}
-                          onChange={(e) => setZoom(Number(e.target.value))}
-                          className="flex-1"
-                        />
-                        <span className="text-sm text-gray-600 w-12 text-right">{zoom}%</span>
-                      </div>
+                      <label className="flex items-center justify-between text-sm font-semibold text-gray-900 mb-3">
+                        <span className="flex items-center gap-2">
+                          <div className="w-6 h-6 rounded-lg bg-cyan-100 flex items-center justify-center">
+                            <ZoomIn className="w-3.5 h-3.5 text-cyan-600" />
+                          </div>
+                          Zoom Level
+                        </span>
+                        <span className="text-indigo-600 font-medium">{zoom}%</span>
+                      </label>
+                      <input
+                        type="range"
+                        min="50"
+                        max="200"
+                        value={zoom}
+                        onChange={(e) => setZoom(Number(e.target.value))}
+                        className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-500"
+                      />
                     </div>
                   </div>
                 )}
@@ -1680,7 +1868,7 @@ export default function LetterBuilder() {
         {/* Drag Overlay */}
         <DragOverlay>
           {draggedColumn && (
-            <div className="flex items-center gap-2 px-3 py-2 bg-blue-600 text-white rounded-lg shadow-lg">
+            <div className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-xl shadow-xl">
               <Database className="w-4 h-4" />
               <span className="text-sm font-medium">@{'{' + draggedColumn.name + '}'}</span>
             </div>
@@ -1699,8 +1887,8 @@ function DroppableEditor({ id, children }: { id: string; children: React.ReactNo
     <div
       ref={setNodeRef}
       className={clsx(
-        'transition-all',
-        isOver && 'ring-4 ring-blue-400 ring-opacity-50'
+        'transition-all duration-200',
+        isOver && 'ring-4 ring-indigo-400/50 ring-offset-4 ring-offset-slate-100'
       )}
     >
       {children}
@@ -1708,8 +1896,7 @@ function DroppableEditor({ id, children }: { id: string; children: React.ReactNo
   )
 }
 
-// Optimized Column List - for large databases with search-first approach
-// Since we limit results to 100 items, virtualization is not necessary
+// Optimized Column List
 const VirtualizedColumnList = memo(function VirtualizedColumnList({
   columns,
   groupedColumns,
@@ -1724,31 +1911,37 @@ const VirtualizedColumnList = memo(function VirtualizedColumnList({
   }
 
   return (
-    <div className="space-y-2 max-h-64 overflow-y-auto">
+    <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
       {Object.entries(groupedColumns).map(([tableName, cols]) => (
         <div key={tableName}>
-          <div className="flex items-center gap-1.5 mb-1 sticky top-0 bg-white py-1 z-10">
+          <div className="flex items-center gap-2 mb-2 sticky top-0 bg-white py-1 z-10">
             <Table2 className="w-3 h-3 text-gray-400" />
-            <span className="text-xs font-medium text-gray-500 uppercase tracking-wide truncate">{tableName}</span>
+            <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider truncate">{tableName}</span>
           </div>
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             {cols.map((col) => {
               const TypeIcon = getColumnTypeIcon(col.base_type)
               return (
                 <div
                   key={`${tableName}-${col.name}`}
-                  className="flex items-center gap-1.5 px-2 py-1.5 bg-white border border-gray-200 rounded-lg hover:border-blue-300 hover:bg-blue-50/50 transition-all group"
+                  className="flex items-center gap-2 px-3 py-2 bg-white border border-gray-200 rounded-xl hover:border-indigo-300 hover:bg-indigo-50/30 transition-all duration-200 group cursor-pointer"
+                  onClick={() => onInsertColumn(col.name)}
                 >
-                  <TypeIcon className="w-3 h-3 text-gray-400" />
-                  <span className="text-xs text-gray-700 truncate flex-1" title={`${col.table_name}.${col.name}`}>
+                  <div className="w-6 h-6 rounded-lg bg-gray-100 group-hover:bg-indigo-100 flex items-center justify-center transition-colors">
+                    <TypeIcon className="w-3.5 h-3.5 text-gray-500 group-hover:text-indigo-600 transition-colors" />
+                  </div>
+                  <span className="text-sm text-gray-700 truncate flex-1 group-hover:text-indigo-700 transition-colors" title={`${col.table_name}.${col.name}`}>
                     {col.display_name}
                   </span>
                   <button
-                    onClick={() => onInsertColumn(col.name)}
-                    className="p-0.5 opacity-0 group-hover:opacity-100 hover:bg-blue-100 rounded transition-all"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onInsertColumn(col.name)
+                    }}
+                    className="p-1 opacity-0 group-hover:opacity-100 bg-indigo-100 hover:bg-indigo-200 rounded-lg transition-all"
                     title="Insert field"
                   >
-                    <Plus className="w-3 h-3 text-blue-600" />
+                    <Plus className="w-3.5 h-3.5 text-indigo-600" />
                   </button>
                 </div>
               )
@@ -1760,7 +1953,7 @@ const VirtualizedColumnList = memo(function VirtualizedColumnList({
   )
 })
 
-// Placeholder Dropdown - memoized with support for large databases
+// Placeholder Dropdown
 const PlaceholderDropdown = memo(function PlaceholderDropdown({
   columns,
   position,
@@ -1784,9 +1977,7 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
     inputRef.current?.focus()
   }, [])
 
-  // Memoize filtered and grouped columns with limit for large datasets
   const { filtered, groupedColumns, hasMore } = useMemo(() => {
-    // For large datasets, require search
     if (isLargeDataset && search.length < 2) {
       return { filtered: [], groupedColumns: {}, hasMore: false }
     }
@@ -1800,7 +1991,6 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
         )
       : columns
 
-    // Limit results
     const filteredCols = allFiltered.slice(0, MAX_DROPDOWN_RESULTS)
     const hasMore = allFiltered.length > MAX_DROPDOWN_RESULTS
 
@@ -1814,7 +2004,6 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
     return { filtered: filteredCols, groupedColumns: grouped, hasMore }
   }, [columns, search, isLargeDataset])
 
-  // Handle keyboard navigation
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
       onClose()
@@ -1827,15 +2016,15 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
     <>
       <div className="fixed inset-0 z-40" onClick={onClose} />
       <div
-        className="fixed bg-white rounded-xl shadow-2xl border border-gray-200 w-80 z-50 overflow-hidden"
+        className="fixed bg-white rounded-2xl shadow-2xl border border-gray-200/80 w-80 z-50 overflow-hidden"
         style={{
           left: Math.min(position.x, window.innerWidth - 340),
           top: Math.min(position.y, window.innerHeight - 400),
         }}
       >
-        <div className="p-3 border-b border-gray-100">
+        <div className="p-3 border-b border-gray-100 bg-gradient-to-r from-gray-50 to-slate-50">
           <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <input
               ref={inputRef}
               type="text"
@@ -1843,27 +2032,28 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
               onChange={(e) => onSearchChange(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder={isLargeDataset ? "Type to search fields..." : "Search fields..."}
-              className="w-full pl-8 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              className="w-full pl-9 pr-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 bg-white shadow-sm"
             />
           </div>
         </div>
-        <div className="max-h-64 overflow-y-auto">
-          {/* Large dataset - require search */}
+        <div className="max-h-72 overflow-y-auto">
           {isLargeDataset && search.length < 2 ? (
-            <div className="text-center py-6 text-gray-500">
-              <Search className="w-6 h-6 mx-auto mb-2 text-gray-300" />
-              <p className="text-sm">Type at least 2 characters</p>
+            <div className="text-center py-8">
+              <div className="w-12 h-12 rounded-2xl bg-gray-100 flex items-center justify-center mx-auto mb-3">
+                <Search className="w-6 h-6 text-gray-400" />
+              </div>
+              <p className="text-sm font-medium text-gray-600">Type to search</p>
               <p className="text-xs text-gray-400 mt-1">{columns.length.toLocaleString()} fields available</p>
             </div>
           ) : filtered.length === 0 ? (
-            <p className="text-sm text-gray-500 text-center py-6">No fields found</p>
+            <p className="text-sm text-gray-500 text-center py-8">No fields found</p>
           ) : (
             <>
               {Object.entries(groupedColumns).map(([tableName, cols]) => (
                 <div key={tableName}>
-                  <div className="sticky top-0 bg-gray-50 px-3 py-1.5 border-b border-gray-100 flex items-center gap-1.5">
+                  <div className="sticky top-0 bg-gradient-to-r from-gray-50 to-slate-50 px-3 py-2 border-b border-gray-100 flex items-center gap-2">
                     <Table2 className="w-3 h-3 text-gray-400" />
-                    <span className="text-xs font-medium text-gray-500 uppercase tracking-wide truncate">{tableName}</span>
+                    <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider truncate">{tableName}</span>
                   </div>
                   {cols.map((col) => {
                     const TypeIcon = getColumnTypeIcon(col.base_type)
@@ -1871,11 +2061,13 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
                       <button
                         key={`${tableName}-${col.name}`}
                         onClick={() => onSelect(col.name)}
-                        className="w-full flex items-center gap-2 px-3 py-2 hover:bg-blue-50 transition-colors text-left"
+                        className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-indigo-50 transition-colors text-left group"
                       >
-                        <TypeIcon className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                        <span className="text-sm text-gray-700 truncate flex-1">{col.display_name}</span>
-                        <code className="text-xs text-blue-500 font-mono bg-blue-50 px-1.5 py-0.5 rounded flex-shrink-0">
+                        <div className="w-7 h-7 rounded-lg bg-gray-100 group-hover:bg-indigo-100 flex items-center justify-center transition-colors">
+                          <TypeIcon className="w-4 h-4 text-gray-500 group-hover:text-indigo-600 transition-colors" />
+                        </div>
+                        <span className="text-sm text-gray-700 truncate flex-1 group-hover:text-indigo-700 transition-colors">{col.display_name}</span>
+                        <code className="text-xs text-indigo-500 font-mono bg-indigo-50 px-2 py-0.5 rounded-md flex-shrink-0">
                           @{col.name}
                         </code>
                       </button>
@@ -1884,7 +2076,7 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
                 </div>
               ))}
               {hasMore && (
-                <div className="text-xs text-amber-600 text-center py-2 bg-amber-50 border-t border-amber-100">
+                <div className="text-xs text-amber-600 text-center py-3 bg-amber-50 border-t border-amber-100 font-medium">
                   Showing first {MAX_DROPDOWN_RESULTS} results. Refine search for more.
                 </div>
               )}
@@ -1953,26 +2145,39 @@ function ExportModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
-        <div className="p-5 border-b border-gray-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+        <div className="p-6 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-slate-50">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-gray-900">Export Document</h2>
-            <button onClick={onClose} className="p-1.5 hover:bg-gray-100 rounded-lg">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-500 flex items-center justify-center shadow-lg shadow-indigo-200/50">
+                <Download className="w-5 h-5 text-white" />
+              </div>
+              <h2 className="text-lg font-semibold text-gray-900">Export Document</h2>
+            </div>
+            <button onClick={onClose} className="p-2 hover:bg-gray-200 rounded-xl transition-colors">
               <X className="w-5 h-5 text-gray-400" />
             </button>
           </div>
         </div>
 
-        <div className="p-5 space-y-3">
+        <div className="p-6">
           <button
             onClick={handlePDFExport}
             disabled={isExporting}
-            className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium disabled:opacity-50"
+            className="w-full flex items-center justify-center gap-3 px-6 py-4 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-xl hover:shadow-lg hover:shadow-indigo-200/50 transition-all duration-200 font-medium disabled:opacity-50"
           >
-            <Download className="w-5 h-5" />
+            {isExporting ? (
+              <Loader2 className="w-5 h-5 animate-spin" />
+            ) : (
+              <FileDown className="w-5 h-5" />
+            )}
             {isExporting ? 'Exporting...' : 'Download as PDF'}
           </button>
+
+          <p className="text-xs text-gray-400 text-center mt-4">
+            Export your letter template as a PDF file
+          </p>
         </div>
       </div>
     </div>

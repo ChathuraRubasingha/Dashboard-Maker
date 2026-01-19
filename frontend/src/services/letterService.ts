@@ -8,7 +8,10 @@ import type {
   LetterGenerateResponse,
   LetterPreviewRequest,
   LetterPreviewResponse,
+  LetterPdfPreviewRequest,
+  LetterPdfPreviewResponse,
   TableColumnsResponse,
+  VisualizationColumnsResponse,
 } from '../types'
 
 export const letterService = {
@@ -61,10 +64,24 @@ export const letterService = {
     return response.data
   },
 
+  // ============ Visualization Columns ============
+
+  async getVisualizationColumns(visualizationId: number): Promise<VisualizationColumnsResponse> {
+    const response = await api.get<VisualizationColumnsResponse>(
+      `/letters/visualizations/${visualizationId}/columns`
+    )
+    return response.data
+  },
+
   // ============ Letter Generation ============
 
   async previewLetter(data: LetterPreviewRequest): Promise<LetterPreviewResponse> {
     const response = await api.post<LetterPreviewResponse>('/letters/preview', data)
+    return response.data
+  },
+
+  async previewLetterPdf(data: LetterPdfPreviewRequest): Promise<LetterPdfPreviewResponse> {
+    const response = await api.post<LetterPdfPreviewResponse>('/letters/preview-pdf', data)
     return response.data
   },
 

@@ -869,6 +869,8 @@ export interface LetterHeaderFooter {
   backgroundImage?: string | null  // Base64 or URL - full page background
   enabled?: boolean
   opacity?: number  // 0-100, allows content to be visible over the background
+  // Content offset - extra space from top where content starts (to avoid overlapping letterhead header)
+  contentTopOffset?: number  // Extra pixels to push content down from top margin
   // Legacy separate header/footer format (for backward compatibility)
   headerImage?: string | null  // Base64 or URL
   headerHeight?: number
@@ -880,6 +882,8 @@ export interface LetterHeaderFooter {
   showFooterOnFirstPageOnly?: boolean
 }
 
+export type LetterDataSourceType = 'table' | 'visualization'
+
 export interface LetterTemplate {
   id: number
   name: string
@@ -889,6 +893,9 @@ export interface LetterTemplate {
   database_id: number | null
   table_id: number | null
   table_name: string | null
+  // Visualization-based data source
+  data_source_type?: LetterDataSourceType
+  visualization_id?: number | null
   placeholders: LetterPlaceholder[]
   page_settings: LetterPageSettings
   header_footer?: LetterHeaderFooter | null
@@ -916,6 +923,9 @@ export interface LetterTemplateCreate {
   database_id?: number
   table_id?: number
   table_name?: string
+  // Visualization-based data source
+  data_source_type?: LetterDataSourceType
+  visualization_id?: number
   placeholders?: LetterPlaceholder[]
   page_settings?: LetterPageSettings
   header_footer?: LetterHeaderFooter
@@ -929,6 +939,9 @@ export interface LetterTemplateUpdate {
   database_id?: number
   table_id?: number
   table_name?: string
+  // Visualization-based data source
+  data_source_type?: LetterDataSourceType
+  visualization_id?: number
   placeholders?: LetterPlaceholder[]
   page_settings?: LetterPageSettings
   header_footer?: LetterHeaderFooter
@@ -976,15 +989,38 @@ export interface LetterPreviewResponse {
   employee_data?: Record<string, any>
 }
 
+export interface LetterPdfPreviewRequest {
+  template_id: number
+  employee_id: string
+  id_column: string
+  global_values?: ManualPlaceholderValue[]
+  per_employee_values?: ManualPlaceholderValue[]
+}
+
+export interface LetterPdfPreviewResponse {
+  success: boolean
+  pdf_base64?: string
+  filename: string
+  error?: string
+  employee_data?: Record<string, any>
+}
+
 export interface TableColumnInfo {
   name: string
   display_name: string
   type: string
+  base_type?: string
 }
 
 export interface TableColumnsResponse {
   database_id: number
   table_id: number
   table_name: string
+  columns: TableColumnInfo[]
+}
+
+export interface VisualizationColumnsResponse {
+  visualization_id: number
+  visualization_name: string
   columns: TableColumnInfo[]
 }

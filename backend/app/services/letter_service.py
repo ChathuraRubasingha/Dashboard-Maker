@@ -19,23 +19,113 @@ from app.schemas.letter_template import (
     LetterGenerateResponse,
     LetterPreviewRequest,
     LetterPreviewResponse,
+    LetterPdfPreviewRequest,
+    LetterPdfPreviewResponse,
     TableColumnsResponse,
     TableColumnInfo,
+    VisualizationColumnsResponse,
     Placeholder,
     PlaceholderType,
 )
 from app.services.metabase import MetabaseService
+from app.models.visualization import Visualization
 
 # Import reportlab for PDF generation
 from reportlab.lib.pagesizes import A4, letter, legal
-from reportlab.lib.units import mm
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
+from reportlab.lib.units import mm, inch
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Image as RLImage, Table, TableStyle
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_RIGHT, TA_JUSTIFY
+from reportlab.lib.colors import HexColor, black
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
+import base64
 
-# In-memory storage for generated files (in production, use Redis or file storage)
+# WeasyPrint for HTML-to-PDF rendering (exact match with browser)
+try:
+    from weasyprint import HTML, CSS
+    WEASYPRINT_AVAILABLE = True
+except ImportError:
+    WEASYPRINT_AVAILABLE = False
+    print("WeasyPrint not available, falling back to ReportLab for PDF generation")
+
+# File-based storage for generated files (survives server restarts)
+import tempfile
+import os
+import json
+
+# Directory for storing generated files
+_GENERATED_FILES_DIR = os.path.join(tempfile.gettempdir(), 'letter_generated_files')
+os.makedirs(_GENERATED_FILES_DIR, exist_ok=True)
+
+def _get_file_path(job_id: str, extension: str = None) -> str:
+    """Get the file path for a job ID."""
+    # If extension not provided, look for any file with this job_id
+    if extension:
+        return os.path.join(_GENERATED_FILES_DIR, f"{job_id}{extension}")
+    # Default to looking for the file without extension check
+    return os.path.join(_GENERATED_FILES_DIR, f"{job_id}.data")
+
+def _get_metadata_path(job_id: str) -> str:
+    """Get the metadata path for a job ID."""
+    return os.path.join(_GENERATED_FILES_DIR, f"{job_id}.json")
+
+def _store_generated_file(job_id: str, file_data: bytes, filename: str, content_type: str):
+    """Store a generated file to disk."""
+    # Use .data extension for binary data
+    file_path = os.path.join(_GENERATED_FILES_DIR, f"{job_id}.data")
+    metadata_path = _get_metadata_path(job_id)
+
+    # Write the file data
+    with open(file_path, 'wb') as f:
+        f.write(file_data)
+
+    # Write metadata
+    metadata = {
+        'filename': filename,
+        'content_type': content_type,
+        'created_at': datetime.now().isoformat(),
+    }
+    with open(metadata_path, 'w') as f:
+        json.dump(metadata, f)
+
+    print(f"[DEBUG] Stored file to disk: {file_path} ({len(file_data)} bytes)")
+
+def _retrieve_generated_file(job_id: str) -> Optional[Tuple[bytes, str, str]]:
+    """Retrieve a generated file from disk."""
+    file_path = os.path.join(_GENERATED_FILES_DIR, f"{job_id}.data")
+    metadata_path = _get_metadata_path(job_id)
+
+    print(f"[DEBUG] Looking for file: {file_path}")
+
+    if not os.path.exists(file_path) or not os.path.exists(metadata_path):
+        print(f"[DEBUG] File not found: exists={os.path.exists(file_path)}, metadata_exists={os.path.exists(metadata_path)}")
+        return None
+
+    # Check if file is expired (older than 1 hour)
+    try:
+        with open(metadata_path, 'r') as f:
+            metadata = json.load(f)
+
+        created_at = datetime.fromisoformat(metadata['created_at'])
+        if (datetime.now() - created_at).total_seconds() > 3600:
+            # Clean up expired files
+            os.remove(file_path)
+            os.remove(metadata_path)
+            print(f"[DEBUG] File expired and cleaned up")
+            return None
+
+        # Read file data
+        with open(file_path, 'rb') as f:
+            file_data = f.read()
+
+        print(f"[DEBUG] Retrieved file: {metadata['filename']} ({len(file_data)} bytes)")
+        return file_data, metadata['filename'], metadata['content_type']
+    except Exception as e:
+        print(f"[DEBUG] Error retrieving file: {e}")
+        return None
+
+# Legacy in-memory storage (kept for backward compatibility during transition)
 _generated_files: Dict[str, Tuple[bytes, str, str, datetime]] = {}
 
 
@@ -84,6 +174,9 @@ class LetterService:
         if not template:
             return None
 
+        data_source_type_val = getattr(template, 'data_source_type', None) or 'table'
+        visualization_id_val = getattr(template, 'visualization_id', None)
+
         return LetterTemplateResponse(
             id=template.id,
             name=template.name,
@@ -94,6 +187,8 @@ class LetterService:
             database_id=template.database_id,
             table_id=template.table_id,
             table_name=template.table_name,
+            data_source_type=data_source_type_val,
+            visualization_id=visualization_id_val,
             placeholders=template.placeholders or [],
             page_settings=template.page_settings or {},
             header_footer=template.header_footer,
@@ -128,6 +223,8 @@ class LetterService:
             database_id=data.database_id,
             table_id=data.table_id,
             table_name=data.table_name,
+            data_source_type=data.data_source_type.value if data.data_source_type else 'table',
+            visualization_id=data.visualization_id,
             placeholders=[p.model_dump() if hasattr(p, 'model_dump') else p for p in placeholders],
             page_settings=data.page_settings.model_dump() if data.page_settings else {
                 "size": "A4",
@@ -153,9 +250,6 @@ class LetterService:
             return None
 
         update_data = data.model_dump(exclude_unset=True)
-        print(f"update_data keys: {update_data.keys()}")
-        if 'header_footer' in update_data:
-            print(f"header_footer type: {type(update_data['header_footer'])}, value: {str(update_data['header_footer'])[:200]}")
 
         # If content is updated, re-detect placeholders
         if 'content' in update_data:
@@ -188,6 +282,11 @@ class LetterService:
             update_data['blocks'] = [
                 to_dict(b) for b in update_data['blocks']
             ]
+        # Convert data_source_type enum to string value
+        if 'data_source_type' in update_data and update_data['data_source_type'] is not None:
+            ds_type = update_data['data_source_type']
+            if hasattr(ds_type, 'value'):
+                update_data['data_source_type'] = ds_type.value
 
         for key, value in update_data.items():
             setattr(template, key, value)
@@ -222,6 +321,8 @@ class LetterService:
             database_id=template.database_id,
             table_id=template.table_id,
             table_name=template.table_name,
+            data_source_type=getattr(template, 'data_source_type', None) or 'table',
+            visualization_id=getattr(template, 'visualization_id', None),
             placeholders=template.placeholders,
             page_settings=template.page_settings,
             header_footer=template.header_footer,
@@ -315,6 +416,175 @@ class LetterService:
             print(f"Error fetching table columns: {e}")
             return None
 
+    async def get_visualization_columns(self, visualization_id: int) -> Optional[VisualizationColumnsResponse]:
+        """Get columns from a visualization's query result."""
+        try:
+            # Get visualization from database
+            query = select(Visualization).where(Visualization.id == visualization_id)
+            result = await self.db.execute(query)
+            visualization = result.scalar_one_or_none()
+
+            if not visualization:
+                return None
+
+            # Execute the visualization query to get column info
+            columns = await self._get_visualization_result_columns(visualization)
+
+            return VisualizationColumnsResponse(
+                visualization_id=visualization_id,
+                visualization_name=visualization.name,
+                columns=columns,
+            )
+        except Exception as e:
+            print(f"Error fetching visualization columns: {e}")
+            import traceback
+            print(traceback.format_exc())
+            return None
+
+    async def _get_visualization_result_columns(self, visualization: Visualization) -> List[TableColumnInfo]:
+        """Execute a visualization query and extract column information."""
+        result = None
+
+        try:
+            # Method 1: Execute via Metabase question ID (if linked)
+            if visualization.metabase_question_id:
+                result = await self.metabase.execute_question(visualization.metabase_question_id)
+
+            # Method 2: Execute stored MBQL query
+            elif visualization.query_type == "mbql" and visualization.mbql_query and visualization.database_id:
+                stored_query = visualization.mbql_query
+                if isinstance(stored_query, dict):
+                    database_id = stored_query.get("database", visualization.database_id)
+                    query_data = stored_query.get("query", stored_query)
+                else:
+                    database_id = visualization.database_id
+                    query_data = stored_query
+
+                # Add LIMIT 1 to just get column info without fetching all data
+                if isinstance(query_data, dict):
+                    query_data = {**query_data, "limit": 1}
+
+                result = await self.metabase.execute_mbql_query(database_id, query_data)
+
+            # Method 3: Execute stored native SQL query
+            elif visualization.query_type == "native" and visualization.native_query and visualization.database_id:
+                # Wrap query with LIMIT 1 to just get column info
+                sql = f"SELECT * FROM ({visualization.native_query}) AS subquery LIMIT 1"
+                result = await self.metabase.execute_native_query(visualization.database_id, sql)
+
+            if not result or "data" not in result:
+                return []
+
+            # Extract column info from result
+            cols = result["data"].get("cols", [])
+            columns = []
+            for col in cols:
+                columns.append(TableColumnInfo(
+                    name=col.get("name", ""),
+                    display_name=col.get("display_name", col.get("name", "")),
+                    type=col.get("base_type", "type/Text"),
+                ))
+
+            return columns
+        except Exception as e:
+            print(f"Error getting visualization result columns: {e}")
+            import traceback
+            print(traceback.format_exc())
+            return []
+
+    async def _fetch_visualization_data(
+        self,
+        visualization_id: int,
+        id_column: str,
+        record_ids: List[str]
+    ) -> List[Dict[str, Any]]:
+        """Fetch data from a visualization, filtered by record IDs.
+
+        This executes the visualization query and filters results by the ID column.
+        """
+        try:
+            # Get visualization from database
+            query = select(Visualization).where(Visualization.id == visualization_id)
+            result = await self.db.execute(query)
+            visualization = result.scalar_one_or_none()
+
+            if not visualization:
+                print(f"Visualization {visualization_id} not found")
+                return []
+
+            # Execute the visualization query
+            query_result = None
+
+            if visualization.metabase_question_id:
+                query_result = await self.metabase.execute_question(visualization.metabase_question_id)
+            elif visualization.query_type == "mbql" and visualization.mbql_query and visualization.database_id:
+                stored_query = visualization.mbql_query
+                if isinstance(stored_query, dict):
+                    database_id = stored_query.get("database", visualization.database_id)
+                    query_data = stored_query.get("query", stored_query)
+                else:
+                    database_id = visualization.database_id
+                    query_data = stored_query
+                query_result = await self.metabase.execute_mbql_query(database_id, query_data, timeout=120.0)
+            elif visualization.query_type == "native" and visualization.native_query and visualization.database_id:
+                query_result = await self.metabase.execute_native_query(
+                    visualization.database_id,
+                    visualization.native_query,
+                    timeout=120.0
+                )
+
+            if not query_result or "data" not in query_result:
+                print(f"No data returned from visualization {visualization_id}")
+                return []
+
+            # Parse result
+            data = query_result["data"]
+            cols = data.get("cols", [])
+            rows = data.get("rows", [])
+            column_names = [col.get("name", f"col_{i}") for i, col in enumerate(cols)]
+
+            # Find id_column index - try exact match first, then case-insensitive
+            id_col_index = None
+            for i, name in enumerate(column_names):
+                if name == id_column:
+                    id_col_index = i
+                    break
+
+            # If no exact match, try case-insensitive
+            if id_col_index is None:
+                for i, name in enumerate(column_names):
+                    if name.lower() == id_column.lower():
+                        id_col_index = i
+                        break
+
+            if id_col_index is None:
+                print(f"ID column '{id_column}' not found in visualization results. Available: {column_names}")
+                return []
+
+            # Filter rows by record IDs and convert to dicts
+            # Compare as strings, handling both numeric and string IDs
+            record_ids_set = set(str(rid).strip() for rid in record_ids)
+            results = []
+
+            for row in rows:
+                row_id_raw = row[id_col_index]
+                row_id = str(row_id_raw).strip() if row_id_raw is not None else ''
+
+                # Try exact match first
+                if row_id in record_ids_set:
+                    results.append(dict(zip(column_names, row)))
+                # Also try lowercase match for case-insensitive comparison
+                elif row_id.lower() in set(rid.lower() for rid in record_ids_set):
+                    results.append(dict(zip(column_names, row)))
+
+            return results
+
+        except Exception as e:
+            print(f"Error fetching visualization data: {e}")
+            import traceback
+            print(traceback.format_exc())
+            return []
+
     # ==================== Letter Preview ====================
 
     async def preview_letter(self, data: LetterPreviewRequest) -> Optional[LetterPreviewResponse]:
@@ -348,6 +618,92 @@ class LetterService:
             employee_data=employee_data,
         )
 
+    async def preview_letter_pdf(self, data: LetterPdfPreviewRequest) -> LetterPdfPreviewResponse:
+        """Generate a PDF preview of the letter for a specific employee."""
+        query = select(LetterTemplate).where(LetterTemplate.id == data.template_id)
+        result = await self.db.execute(query)
+        template = result.scalar_one_or_none()
+
+        if not template:
+            return LetterPdfPreviewResponse(
+                success=False,
+                error="Template not found"
+            )
+
+        # Check data source type
+        data_source_type = getattr(template, 'data_source_type', None) or 'table'
+        viz_id = getattr(template, 'visualization_id', None)
+        has_table_source = template.database_id and template.table_id
+        has_viz_source = data_source_type == 'visualization' and viz_id
+
+        if not has_table_source and not has_viz_source:
+            return LetterPdfPreviewResponse(
+                success=False,
+                error="No data source configured for this template"
+            )
+
+        # Fetch employee data
+        employee_data = None
+        if data_source_type == 'visualization' and viz_id:
+            results = await self._fetch_visualization_data(
+                viz_id,
+                data.id_column,
+                [data.employee_id]
+            )
+            employee_data = results[0] if results else None
+        else:
+            employee_data = await self._fetch_employee_data(
+                template.database_id,
+                template.table_id,
+                data.id_column,
+                data.employee_id
+            )
+
+        if not employee_data:
+            return LetterPdfPreviewResponse(
+                success=False,
+                error=f"Record with ID '{data.employee_id}' not found"
+            )
+
+        # Prepare manual values
+        manual_values = {}
+        if data.global_values:
+            for v in data.global_values:
+                manual_values[v.placeholder_name] = v.value
+        if data.per_employee_values:
+            for v in data.per_employee_values:
+                manual_values[v.placeholder_name] = v.value
+
+        # Generate the PDF using WeasyPrint for exact HTML rendering
+        try:
+            pdf_bytes = self._generate_pdf_weasyprint(
+                template.content,
+                template.placeholders or [],
+                template.style or {},
+                template.page_settings or {},
+                employee_data,
+                manual_values,
+                template.header_footer or {},
+            )
+
+            # Convert to base64
+            pdf_base64 = base64.b64encode(pdf_bytes).decode('utf-8')
+
+            return LetterPdfPreviewResponse(
+                success=True,
+                pdf_base64=pdf_base64,
+                filename=f"preview_{data.employee_id}.pdf",
+                employee_data=employee_data
+            )
+        except Exception as e:
+            import traceback
+            print(f"Error generating PDF preview: {e}")
+            print(traceback.format_exc())
+            return LetterPdfPreviewResponse(
+                success=False,
+                error=str(e)
+            )
+
     # ==================== Letter Generation ====================
 
     async def generate_letters(self, data: LetterGenerateRequest) -> LetterGenerateResponse:
@@ -362,16 +718,17 @@ class LetterService:
                 message="Template not found",
             )
 
-        # Check if database is configured
-        if not template.database_id:
+        # Check if data source is configured
+        data_source_type = getattr(template, 'data_source_type', None) or 'table'
+        viz_id = getattr(template, 'visualization_id', None)
+        has_table_source = template.database_id and template.table_id
+        has_viz_source = data_source_type == 'visualization' and viz_id
+
+        if not has_table_source and not has_viz_source:
             return LetterGenerateResponse(
                 success=False,
-                message="No database configured for this template. Please select a data source in the Letter Builder.",
+                message="No data source configured for this template. Please select a table or visualization in the Letter Builder.",
             )
-
-        print(f"Generating letters - database_id: {template.database_id}, table_id: {template.table_id}")
-        print(f"Template placeholders: {template.placeholders}")
-        print(f"Template content length: {len(template.content or '')}")
 
         # Prepare global manual values
         global_values = {}
@@ -394,12 +751,23 @@ class LetterService:
                     message="Employee ID is required for single mode",
                 )
 
-            employee_data = await self._fetch_employee_data(
-                template.database_id,
-                template.table_id,
-                data.id_column,
-                data.employee_id
-            )
+            # Fetch data based on data source type
+            if data_source_type == 'visualization' and viz_id:
+                # Use visualization data source
+                results = await self._fetch_visualization_data(
+                    viz_id,
+                    data.id_column,
+                    [data.employee_id]
+                )
+                employee_data = results[0] if results else None
+            else:
+                # Use table data source (original behavior)
+                employee_data = await self._fetch_employee_data(
+                    template.database_id,
+                    template.table_id,
+                    data.id_column,
+                    data.employee_id
+                )
 
             if not employee_data:
                 return LetterGenerateResponse(
@@ -410,20 +778,21 @@ class LetterService:
             # Merge manual values
             manual_values = {**global_values, **per_emp_values.get(data.employee_id, {})}
 
-            # Generate PDF
-            pdf_bytes = self._generate_pdf(
+            # Generate PDF using WeasyPrint for exact HTML rendering
+            pdf_bytes = self._generate_pdf_weasyprint(
                 template.content,
-                template.placeholders,
+                template.placeholders or [],
                 template.style or {},
                 template.page_settings or {},
                 employee_data,
                 manual_values,
+                template.header_footer or {},
             )
 
-            # Store generated file
+            # Store generated file to disk
             job_id = str(uuid.uuid4())
             filename = f"letter_{data.employee_id}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
-            _generated_files[job_id] = (pdf_bytes, filename, "application/pdf", datetime.now())
+            _store_generated_file(job_id, pdf_bytes, filename, "application/pdf")
 
             return LetterGenerateResponse(
                 success=True,
@@ -445,27 +814,47 @@ class LetterService:
             zip_buffer = BytesIO()
             letter_count = 0
 
+            # For visualization, fetch all data at once (more efficient)
+            if data_source_type == 'visualization' and viz_id:
+                all_employee_data = await self._fetch_visualization_data(
+                    viz_id,
+                    data.id_column,
+                    data.employee_ids
+                )
+                # Create a map for quick lookup
+                employee_data_map = {
+                    str(d.get(data.id_column, '')).lower(): d
+                    for d in all_employee_data
+                }
+            else:
+                employee_data_map = None
+
             with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
                 for emp_id in data.employee_ids:
-                    employee_data = await self._fetch_employee_data(
-                        template.database_id,
-                        template.table_id,
-                        data.id_column,
-                        emp_id
-                    )
+                    # Fetch data based on source type
+                    if employee_data_map is not None:
+                        employee_data = employee_data_map.get(str(emp_id).lower())
+                    else:
+                        employee_data = await self._fetch_employee_data(
+                            template.database_id,
+                            template.table_id,
+                            data.id_column,
+                            emp_id
+                        )
 
                     if employee_data:
                         # Merge manual values
                         manual_values = {**global_values, **per_emp_values.get(emp_id, {})}
 
-                        # Generate PDF
-                        pdf_bytes = self._generate_pdf(
+                        # Generate PDF using WeasyPrint for exact HTML rendering
+                        pdf_bytes = self._generate_pdf_weasyprint(
                             template.content,
-                            template.placeholders,
+                            template.placeholders or [],
                             template.style or {},
                             template.page_settings or {},
                             employee_data,
                             manual_values,
+                            template.header_footer or {},
                         )
 
                         # Add to ZIP
@@ -476,10 +865,10 @@ class LetterService:
             zip_buffer.seek(0)
             zip_bytes = zip_buffer.getvalue()
 
-            # Store generated file
+            # Store generated file to disk
             job_id = str(uuid.uuid4())
             filename = f"letters_bulk_{datetime.now().strftime('%Y%m%d_%H%M%S')}.zip"
-            _generated_files[job_id] = (zip_bytes, filename, "application/zip", datetime.now())
+            _store_generated_file(job_id, zip_bytes, filename, "application/zip")
 
             return LetterGenerateResponse(
                 success=True,
@@ -491,21 +880,17 @@ class LetterService:
 
     async def get_generated_file(self, job_id: str) -> Optional[Tuple[bytes, str, str]]:
         """Get a generated file by job ID."""
-        if job_id not in _generated_files:
-            return None
+        # Use file-based storage (survives server restarts)
+        result = _retrieve_generated_file(job_id)
+        if result:
+            return result
 
-        file_data, filename, content_type, created_at = _generated_files[job_id]
+        # Fallback to in-memory storage for backward compatibility
+        if job_id in _generated_files:
+            file_data, filename, content_type, created_at = _generated_files[job_id]
+            return file_data, filename, content_type
 
-        # Clean up old files (older than 1 hour)
-        now = datetime.now()
-        expired_keys = [
-            k for k, v in _generated_files.items()
-            if (now - v[3]).total_seconds() > 3600
-        ]
-        for k in expired_keys:
-            del _generated_files[k]
-
-        return file_data, filename, content_type
+        return None
 
     # ==================== Helper Methods ====================
 
@@ -598,9 +983,13 @@ class LetterService:
         import re
         result = content
 
-        print(f"_replace_placeholders called with {len(placeholders)} placeholders")
-        print(f"Employee data keys: {list(employee_data.keys())}")
-        print(f"Manual values: {manual_values}")
+        # First, extract placeholders from HTML content if placeholders list is empty
+        # This handles the case where placeholders are in the HTML but not saved in the template
+        if not placeholders:
+            # Find all data-placeholder attributes in the HTML
+            html_placeholder_pattern = re.compile(r'data-placeholder\s*=\s*["\']([^"\']+)["\']', re.IGNORECASE)
+            found_names = html_placeholder_pattern.findall(content)
+            placeholders = [{'name': name, 'type': 'database', 'column': name} for name in set(found_names)]
 
         for placeholder in placeholders:
             name = placeholder.get('name', '')
@@ -616,15 +1005,12 @@ class LetterService:
                 if value is None:
                     value = ''
                 value = str(value)
-                print(f"Placeholder '{name}' (column: {column}) -> database value: '{value}'")
             else:
                 value = manual_values.get(name, '')
-                print(f"Placeholder '{name}' -> manual value: '{value}'")
 
             # Pattern 1: @{name} format
             pattern1 = f"@{{{name}}}"
             if pattern1 in result:
-                print(f"  Replacing pattern1: {pattern1}")
                 result = result.replace(pattern1, value)
 
             # Pattern 2: HTML span with data-placeholder attribute
@@ -635,17 +1021,165 @@ class LetterService:
                 re.IGNORECASE | re.DOTALL
             )
             if html_pattern.search(result):
-                print(f"  Replacing pattern2 (HTML span) for: {name}")
                 result = html_pattern.sub(value, result)
 
             # Pattern 3: [Display Name] format (convert name to display format)
             display_name = name.replace('_', ' ').title()
             pattern3 = f"[{display_name}]"
             if pattern3 in result:
-                print(f"  Replacing pattern3: {pattern3}")
                 result = result.replace(pattern3, value)
 
         return result
+
+    def _generate_pdf_weasyprint(
+        self,
+        content: str,
+        placeholders: List[Dict[str, Any]],
+        style: Dict[str, Any],
+        page_settings: Dict[str, Any],
+        employee_data: Dict[str, Any],
+        manual_values: Dict[str, str],
+        header_footer: Dict[str, Any] = None,
+    ) -> bytes:
+        """Generate a PDF letter using WeasyPrint for exact HTML rendering.
+
+        This method renders HTML/CSS exactly as it appears in the browser editor,
+        ensuring WYSIWYG output.
+        """
+        if not WEASYPRINT_AVAILABLE:
+            # Fallback to ReportLab if WeasyPrint is not installed
+            return self._generate_pdf(
+                content, placeholders, style, page_settings,
+                employee_data, manual_values, header_footer
+            )
+
+        # Replace placeholders
+        final_content = self._replace_placeholders(
+            content, placeholders, employee_data, manual_values
+        )
+
+        # Get page size dimensions in mm
+        page_size_mm = {
+            'A4': {'width': 210, 'height': 297},
+            'Letter': {'width': 216, 'height': 279},
+            'Legal': {'width': 216, 'height': 356},
+        }
+        size_config = page_size_mm.get(page_settings.get('size', 'A4'), page_size_mm['A4'])
+
+        # Handle orientation
+        if page_settings.get('orientation') == 'landscape':
+            page_width = size_config['height']
+            page_height = size_config['width']
+        else:
+            page_width = size_config['width']
+            page_height = size_config['height']
+
+        # Get margins (in pixels, convert to mm: 1px ≈ 0.264583mm at 96dpi)
+        margins = page_settings.get('margins', {})
+        px_to_mm = 0.264583
+        top_margin = margins.get('top', 72) * px_to_mm
+        right_margin = margins.get('right', 72) * px_to_mm
+        bottom_margin = margins.get('bottom', 72) * px_to_mm
+        left_margin = margins.get('left', 72) * px_to_mm
+
+        # Get style settings
+        font_size = style.get('fontSize', 14)
+        font_family = style.get('fontFamily', 'Arial, sans-serif')
+        line_height = style.get('lineHeight', 1.75)
+        text_color = style.get('color', '#000000')
+
+        # Prepare background image CSS if letterhead is enabled
+        background_css = ""
+        if header_footer and header_footer.get('enabled') and header_footer.get('backgroundImage'):
+            bg_image = header_footer.get('backgroundImage', '')
+            opacity = header_footer.get('opacity', 100) / 100
+            if bg_image:
+                background_css = f"""
+                    background-image: url('{bg_image}');
+                    background-size: cover;
+                    background-position: center top;
+                    background-repeat: no-repeat;
+                """
+
+        # Build HTML document
+        html_content = f"""
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <style>
+        @page {{
+            size: {page_width}mm {page_height}mm;
+            margin: {top_margin}mm {right_margin}mm {bottom_margin}mm {left_margin}mm;
+        }}
+
+        html, body {{
+            margin: 0;
+            padding: 0;
+            font-family: {font_family};
+            font-size: {font_size}px;
+            line-height: {line_height};
+            color: {text_color};
+        }}
+
+        body {{
+            position: relative;
+        }}
+
+        /* Background layer for letterhead */
+        .background-layer {{
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: -1;
+            {background_css}
+        }}
+
+        /* Content layer */
+        .content {{
+            position: relative;
+            z-index: 1;
+        }}
+
+        /* Preserve inline styles from the editor */
+        span[style] {{
+            /* Allow all inline styles */
+        }}
+
+        /* Typography */
+        p {{
+            margin: 0 0 0.5em 0;
+        }}
+
+        div {{
+            margin: 0;
+        }}
+    </style>
+</head>
+<body>
+    <div class="background-layer"></div>
+    <div class="content">
+        {final_content}
+    </div>
+</body>
+</html>
+"""
+
+        # Generate PDF using WeasyPrint
+        try:
+            pdf_bytes = HTML(string=html_content).write_pdf()
+            return pdf_bytes
+        except Exception as e:
+            print(f"WeasyPrint error: {e}")
+            import traceback
+            traceback.print_exc()
+            # Fallback to ReportLab
+            return self._generate_pdf(
+                content, placeholders, style, page_settings,
+                employee_data, manual_values, header_footer
+            )
 
     def _generate_pdf(
         self,
@@ -655,18 +1189,13 @@ class LetterService:
         page_settings: Dict[str, Any],
         employee_data: Dict[str, Any],
         manual_values: Dict[str, str],
+        header_footer: Dict[str, Any] = None,
     ) -> bytes:
-        """Generate a PDF letter."""
-        print(f"=== _generate_pdf called ===")
-        print(f"Original content (first 500 chars): {content[:500] if content else 'EMPTY'}")
-        print(f"Placeholders: {placeholders}")
-        print(f"Employee data: {employee_data}")
-
+        """Generate a PDF letter with proper styling and optional letterhead background."""
         # Replace placeholders
         final_content = self._replace_placeholders(
             content, placeholders, employee_data, manual_values
         )
-        print(f"After placeholder replacement (first 500 chars): {final_content[:500] if final_content else 'EMPTY'}")
 
         # Get page size
         page_size_map = {
@@ -680,15 +1209,58 @@ class LetterService:
         if page_settings.get('orientation') == 'landscape':
             page_size = (page_size[1], page_size[0])
 
-        # Get margins
+        # Get margins (convert pixels to points: 1px ≈ 0.75pt at 96dpi)
         margins = page_settings.get('margins', {})
-        top_margin = margins.get('top', 40) * mm / 10
-        right_margin = margins.get('right', 40) * mm / 10
-        bottom_margin = margins.get('bottom', 40) * mm / 10
-        left_margin = margins.get('left', 40) * mm / 10
+        px_to_pt = 0.75
+        top_margin = margins.get('top', 72) * px_to_pt
+        right_margin = margins.get('right', 72) * px_to_pt
+        bottom_margin = margins.get('bottom', 72) * px_to_pt
+        left_margin = margins.get('left', 72) * px_to_pt
 
-        # Create PDF
+        # Add content top offset if letterhead is enabled (to push content below letterhead header)
+        if header_footer and header_footer.get('enabled'):
+            content_top_offset = header_footer.get('contentTopOffset', 0) * px_to_pt
+            top_margin += content_top_offset
+
+        # Create PDF buffer
         buffer = BytesIO()
+
+        # Prepare letterhead background if enabled
+        background_image = None
+        if header_footer and header_footer.get('enabled') and header_footer.get('backgroundImage'):
+            bg_data = header_footer.get('backgroundImage', '')
+            if bg_data.startswith('data:image'):
+                # Extract base64 data
+                try:
+                    _, base64_data = bg_data.split(',', 1)
+                    background_image = BytesIO(base64.b64decode(base64_data))
+                except Exception as e:
+                    print(f"Error processing background image: {e}")
+
+        # Custom canvas with background support
+        def add_background(canvas, doc):
+            if background_image:
+                background_image.seek(0)
+                canvas.saveState()
+                # Draw background image covering the entire page
+                try:
+                    from reportlab.lib.utils import ImageReader
+                    img = ImageReader(background_image)
+                    canvas.drawImage(
+                        img,
+                        0, 0,
+                        width=page_size[0],
+                        height=page_size[1],
+                        preserveAspectRatio=False,
+                        mask='auto'
+                    )
+                except Exception as e:
+                    print(f"Error drawing background: {e}")
+                    import traceback
+                    traceback.print_exc()
+                canvas.restoreState()
+
+        # Create document
         doc = SimpleDocTemplate(
             buffer,
             pagesize=page_size,
@@ -698,6 +1270,9 @@ class LetterService:
             leftMargin=left_margin,
         )
 
+        # Default font size from style or 14
+        default_font_size = style.get('fontSize', 14)
+
         # Map text alignment
         alignment_map = {
             'left': TA_LEFT,
@@ -706,53 +1281,52 @@ class LetterService:
             'justify': TA_JUSTIFY,
         }
 
-        # Create paragraph style
-        para_style = ParagraphStyle(
+        # Create base paragraph style
+        base_style = ParagraphStyle(
             'LetterStyle',
-            fontSize=style.get('fontSize', 12),
-            leading=style.get('fontSize', 12) * style.get('lineHeight', 1.6),
+            fontSize=default_font_size,
+            leading=default_font_size * 1.75,  # Match editor line-height of 1.75
             alignment=alignment_map.get(style.get('textAlign', 'left'), TA_LEFT),
-            textColor=style.get('color', '#000000'),
+            textColor=black,
             fontName='Helvetica',
+            spaceAfter=default_font_size * 0.5,
         )
-
-        # Handle bold/italic
-        font_name = 'Helvetica'
-        if style.get('fontWeight') in ['bold', '700', '800', '900']:
-            if style.get('fontStyle') == 'italic':
-                font_name = 'Helvetica-BoldOblique'
-            else:
-                font_name = 'Helvetica-Bold'
-        elif style.get('fontStyle') == 'italic':
-            font_name = 'Helvetica-Oblique'
-
-        para_style.fontName = font_name
 
         # Build story (content)
         story = []
 
-        # Convert HTML content to ReportLab-compatible format
-        processed_content = self._html_to_reportlab(final_content)
-        print(f"Processed content for PDF: {processed_content[:500]}...")
+        # Convert HTML content to ReportLab-compatible format with styling preserved
+        processed_content = self._html_to_reportlab_styled(final_content, default_font_size)
 
-        # Split content by paragraphs and add to story
-        paragraphs = processed_content.split('\n')
+        # Split content by double newlines (paragraphs)
+        paragraphs = re.split(r'\n\n+', processed_content)
         for para in paragraphs:
-            if para.strip():
+            para = para.strip()
+            if para:
+                # Check for alignment in the paragraph
+                para_style = ParagraphStyle('ParaStyle', parent=base_style)
+
+                # Handle single newlines as line breaks within paragraph
+                para = para.replace('\n', '<br/>')
+
                 try:
-                    # Try to create paragraph - if it fails due to HTML issues, escape it
                     story.append(Paragraph(para, para_style))
                 except Exception as e:
-                    print(f"Warning: Paragraph parsing failed for: {para[:100]}... Error: {e}")
-                    # Escape any remaining HTML and try again
-                    safe_para = para.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
-                    story.append(Paragraph(safe_para, para_style))
-            else:
-                story.append(Spacer(1, style.get('fontSize', 12) * 0.5))
+                    print(f"Warning: Paragraph parsing failed: {e}")
+                    # Escape problematic content
+                    safe_para = self._escape_for_reportlab(para)
+                    try:
+                        story.append(Paragraph(safe_para, para_style))
+                    except:
+                        # Last resort: plain text
+                        story.append(Paragraph(para.replace('<', '&lt;').replace('>', '&gt;'), para_style))
 
-        # Build PDF
+        # Build PDF with background callback if background image exists
         try:
-            doc.build(story)
+            if background_image:
+                doc.build(story, onFirstPage=add_background, onLaterPages=add_background)
+            else:
+                doc.build(story)
         except Exception as e:
             print(f"Error building PDF: {e}")
             import traceback
@@ -760,16 +1334,58 @@ class LetterService:
             raise
 
         buffer.seek(0)
-
         return buffer.getvalue()
 
-    def _html_to_reportlab(self, html_content: str) -> str:
+    def _escape_for_reportlab(self, text: str) -> str:
+        """Escape special characters for ReportLab while preserving allowed tags."""
+        import re
+        # Temporarily replace allowed tags
+        allowed_tags = ['b', 'i', 'u', 'strike', 'br', 'font', 'super', 'sub']
+        tag_placeholders = {}
+        counter = 0
+
+        for tag in allowed_tags:
+            # Opening tags with attributes
+            pattern = f'<{tag}[^>]*>'
+            for match in re.finditer(pattern, text, re.IGNORECASE):
+                placeholder = f'__TAG_PLACEHOLDER_{counter}__'
+                tag_placeholders[placeholder] = match.group(0)
+                text = text.replace(match.group(0), placeholder, 1)
+                counter += 1
+            # Closing tags
+            pattern = f'</{tag}>'
+            for match in re.finditer(pattern, text, re.IGNORECASE):
+                placeholder = f'__TAG_PLACEHOLDER_{counter}__'
+                tag_placeholders[placeholder] = match.group(0)
+                text = text.replace(match.group(0), placeholder, 1)
+                counter += 1
+            # Self-closing tags
+            pattern = f'<{tag}/>'
+            for match in re.finditer(pattern, text, re.IGNORECASE):
+                placeholder = f'__TAG_PLACEHOLDER_{counter}__'
+                tag_placeholders[placeholder] = match.group(0)
+                text = text.replace(match.group(0), placeholder, 1)
+                counter += 1
+
+        # Escape remaining < and >
+        text = text.replace('&', '&amp;')
+        text = text.replace('<', '&lt;')
+        text = text.replace('>', '&gt;')
+
+        # Restore allowed tags
+        for placeholder, tag in tag_placeholders.items():
+            text = text.replace(placeholder, tag)
+
+        return text
+
+    def _html_to_reportlab_styled(self, html_content: str, default_font_size: int = 14) -> str:
         """Convert HTML content from the editor to ReportLab-compatible format.
 
-        ReportLab's Paragraph supports limited HTML:
+        Preserves inline styles by converting them to ReportLab's <font> tags.
+        ReportLab's Paragraph supports:
         - <b>, <i>, <u>, <strike> for formatting
         - <br/> for line breaks
-        - <font> for font attributes
+        - <font face="..." size="..." color="..."> for font styling
         """
         import re
         from html import unescape
@@ -777,33 +1393,95 @@ class LetterService:
         result = html_content
 
         # First, handle any remaining placeholder spans that weren't replaced
-        # These show up as <span class="placeholder-tag" ... data-placeholder="name">[Display Name]</span>
-        # Extract just the display name text from these
         placeholder_span_pattern = re.compile(
             r'<span[^>]*class=["\']?placeholder-tag["\']?[^>]*>\s*\[([^\]]+)\]\s*</span>',
             re.IGNORECASE | re.DOTALL
         )
         result = placeholder_span_pattern.sub(r'[\1]', result)
 
-        # Also handle any span with data-placeholder that wasn't replaced
-        # Replace with empty string or placeholder indicator
+        # Handle data-placeholder spans that weren't replaced
         data_placeholder_pattern = re.compile(
             r'<span[^>]*data-placeholder=["\'][^"\']+["\'][^>]*>.*?</span>',
             re.IGNORECASE | re.DOTALL
         )
         result = data_placeholder_pattern.sub('[N/A]', result)
 
-        # First, unescape HTML entities
+        # Unescape HTML entities first
         result = unescape(result)
 
         # Replace &nbsp; with regular space
         result = result.replace('&nbsp;', ' ')
-        result = result.replace('\u00a0', ' ')  # Non-breaking space unicode
+        result = result.replace('\u00a0', ' ')
 
         # Convert <br> and <br/> to newlines
         result = re.sub(r'<br\s*/?>', '\n', result, flags=re.IGNORECASE)
 
-        # Convert <div> blocks to paragraphs (add newline before/after)
+        # Process spans with inline styles - convert to ReportLab <font> tags
+        def convert_styled_span(match):
+            style_attr = match.group(1)
+            content = match.group(2)
+
+            font_attrs = []
+
+            # Extract font-size (convert px to points)
+            font_size_match = re.search(r'font-size:\s*(\d+)px', style_attr, re.IGNORECASE)
+            if font_size_match:
+                # Convert px to points (roughly 1px = 0.75pt)
+                size_px = int(font_size_match.group(1))
+                font_attrs.append(f'size="{size_px}"')
+
+            # Extract color
+            color_match = re.search(r'(?:^|;)\s*color:\s*([^;]+)', style_attr, re.IGNORECASE)
+            if color_match:
+                color = color_match.group(1).strip()
+                # Handle rgb() format
+                rgb_match = re.match(r'rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)', color)
+                if rgb_match:
+                    r, g, b = int(rgb_match.group(1)), int(rgb_match.group(2)), int(rgb_match.group(3))
+                    color = f'#{r:02x}{g:02x}{b:02x}'
+                if color and color != 'inherit':
+                    font_attrs.append(f'color="{color}"')
+
+            # Extract font-family
+            font_family_match = re.search(r'font-family:\s*([^;]+)', style_attr, re.IGNORECASE)
+            if font_family_match:
+                font_family = font_family_match.group(1).strip().strip('"\'')
+                # Map common fonts to Helvetica (ReportLab's built-in)
+                if 'arial' in font_family.lower() or 'sans' in font_family.lower():
+                    font_attrs.append('face="Helvetica"')
+                elif 'times' in font_family.lower() or 'serif' in font_family.lower():
+                    font_attrs.append('face="Times-Roman"')
+                elif 'courier' in font_family.lower() or 'mono' in font_family.lower():
+                    font_attrs.append('face="Courier"')
+
+            # Check for font-weight: bold
+            if re.search(r'font-weight:\s*(bold|[6-9]00)', style_attr, re.IGNORECASE):
+                content = f'<b>{content}</b>'
+
+            # Check for font-style: italic
+            if re.search(r'font-style:\s*italic', style_attr, re.IGNORECASE):
+                content = f'<i>{content}</i>'
+
+            # Check for text-decoration: underline
+            if re.search(r'text-decoration[^:]*:\s*underline', style_attr, re.IGNORECASE):
+                content = f'<u>{content}</u>'
+
+            # Check for text-decoration: line-through
+            if re.search(r'text-decoration[^:]*:\s*line-through', style_attr, re.IGNORECASE):
+                content = f'<strike>{content}</strike>'
+
+            if font_attrs:
+                return f'<font {" ".join(font_attrs)}>{content}</font>'
+            return content
+
+        # Match span tags with style attributes
+        span_pattern = re.compile(
+            r'<span[^>]*style=["\']([^"\']+)["\'][^>]*>(.*?)</span>',
+            re.IGNORECASE | re.DOTALL
+        )
+        result = span_pattern.sub(convert_styled_span, result)
+
+        # Convert <div> blocks to paragraphs
         result = re.sub(r'<div[^>]*>', '\n', result, flags=re.IGNORECASE)
         result = re.sub(r'</div>', '\n', result, flags=re.IGNORECASE)
 
@@ -811,7 +1489,7 @@ class LetterService:
         result = re.sub(r'<p[^>]*>', '\n', result, flags=re.IGNORECASE)
         result = re.sub(r'</p>', '\n', result, flags=re.IGNORECASE)
 
-        # Handle lists - convert to simple text format
+        # Handle lists
         result = re.sub(r'<ul[^>]*>', '\n', result, flags=re.IGNORECASE)
         result = re.sub(r'</ul>', '\n', result, flags=re.IGNORECASE)
         result = re.sub(r'<ol[^>]*>', '\n', result, flags=re.IGNORECASE)
@@ -819,31 +1497,23 @@ class LetterService:
         result = re.sub(r'<li[^>]*>', '• ', result, flags=re.IGNORECASE)
         result = re.sub(r'</li>', '\n', result, flags=re.IGNORECASE)
 
-        # Convert common formatting tags to ReportLab format
-        # Bold: <strong> or <b> -> <b>
+        # Convert common formatting tags
         result = re.sub(r'<strong[^>]*>', '<b>', result, flags=re.IGNORECASE)
         result = re.sub(r'</strong>', '</b>', result, flags=re.IGNORECASE)
-
-        # Italic: <em> -> <i>
         result = re.sub(r'<em[^>]*>', '<i>', result, flags=re.IGNORECASE)
         result = re.sub(r'</em>', '</i>', result, flags=re.IGNORECASE)
-
-        # Underline stays as <u>
         result = re.sub(r'<u[^>]*>', '<u>', result, flags=re.IGNORECASE)
-
-        # Strikethrough: <s>, <del>, <strike> -> <strike>
         result = re.sub(r'<(s|del)[^>]*>', '<strike>', result, flags=re.IGNORECASE)
         result = re.sub(r'</(s|del)>', '</strike>', result, flags=re.IGNORECASE)
 
-        # Remove span tags with styles (keeping content) - these are styling spans
+        # Remove remaining span tags (without style)
         result = re.sub(r'<span[^>]*>', '', result, flags=re.IGNORECASE)
         result = re.sub(r'</span>', '', result, flags=re.IGNORECASE)
 
-        # Remove any remaining HTML tags we don't support
-        # Keep: b, i, u, strike, br, font
+        # Remove unsupported HTML tags but keep allowed ones
         def remove_unsupported_tags(match):
-            tag = match.group(1).lower()
-            if tag in ['b', 'i', 'u', 'strike', 'br', 'font', '/b', '/i', '/u', '/strike', '/font']:
+            tag = match.group(1).lower().lstrip('/')
+            if tag in ['b', 'i', 'u', 'strike', 'br', 'font', 'super', 'sub']:
                 return match.group(0)
             return ''
 
@@ -852,11 +1522,15 @@ class LetterService:
         # Clean up multiple consecutive newlines
         result = re.sub(r'\n{3,}', '\n\n', result)
 
-        # Trim leading/trailing whitespace from lines but preserve paragraph breaks
+        # Trim whitespace from lines but preserve paragraph breaks
         lines = result.split('\n')
         result = '\n'.join(line.strip() for line in lines)
 
-        # Final cleanup - remove leading/trailing newlines
+        # Final cleanup
         result = result.strip()
 
         return result
+
+    def _html_to_reportlab(self, html_content: str) -> str:
+        """Legacy method - calls the styled version."""
+        return self._html_to_reportlab_styled(html_content)

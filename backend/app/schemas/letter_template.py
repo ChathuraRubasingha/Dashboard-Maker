@@ -52,6 +52,8 @@ class HeaderFooterSettings(BaseModel):
     backgroundImage: Optional[str] = None  # Base64 encoded image or URL - full page background
     enabled: bool = False
     opacity: int = 100  # 0-100, allows content to be visible over the background
+    # Content offset - extra space from top where content starts (to avoid overlapping letterhead header)
+    contentTopOffset: int = 0  # Extra pixels to push content down from top margin
     # Legacy separate header/footer format (for backward compatibility)
     headerImage: Optional[str] = None  # Base64 encoded image or URL
     headerHeight: int = 100  # Height in pixels
@@ -93,6 +95,12 @@ class Placeholder(BaseModel):
 
 # Request/Response schemas
 
+class DataSourceType(str, Enum):
+    """Type of data source for letter template."""
+    TABLE = "table"              # Single table (original behavior)
+    VISUALIZATION = "visualization"  # Visualization with JOINs
+
+
 class LetterTemplateCreate(BaseModel):
     """Schema for creating a new letter template."""
     name: str = Field(..., min_length=1, max_length=255)
@@ -103,6 +111,9 @@ class LetterTemplateCreate(BaseModel):
     database_id: Optional[int] = None
     table_id: Optional[int] = None
     table_name: Optional[str] = None
+    # Visualization-based data source
+    data_source_type: Optional[DataSourceType] = DataSourceType.TABLE
+    visualization_id: Optional[int] = None
     placeholders: Optional[List[Placeholder]] = None
     page_settings: Optional[PageSettings] = None
     header_footer: Optional[HeaderFooterSettings] = None
@@ -118,6 +129,9 @@ class LetterTemplateUpdate(BaseModel):
     database_id: Optional[int] = None
     table_id: Optional[int] = None
     table_name: Optional[str] = None
+    # Visualization-based data source
+    data_source_type: Optional[DataSourceType] = None
+    visualization_id: Optional[int] = None
     placeholders: Optional[List[Placeholder]] = None
     page_settings: Optional[PageSettings] = None
     header_footer: Optional[HeaderFooterSettings] = None
@@ -135,6 +149,9 @@ class LetterTemplateResponse(BaseModel):
     database_id: Optional[int]
     table_id: Optional[int]
     table_name: Optional[str]
+    # Visualization-based data source
+    data_source_type: Optional[str] = "table"
+    visualization_id: Optional[int] = None
     placeholders: List[Dict[str, Any]]
     page_settings: Dict[str, Any]
     header_footer: Optional[Dict[str, Any]] = None
@@ -219,6 +236,24 @@ class LetterPreviewResponse(BaseModel):
     employee_data: Optional[Dict[str, Any]] = None  # Sample employee data used
 
 
+class LetterPdfPreviewRequest(BaseModel):
+    """Request for PDF preview generation."""
+    template_id: int
+    employee_id: str  # The ID of the employee/record to preview
+    id_column: str = "id"
+    global_values: Optional[List[ManualPlaceholderValue]] = None
+    per_employee_values: Optional[List[ManualPlaceholderValue]] = None  # Values specific to this employee
+
+
+class LetterPdfPreviewResponse(BaseModel):
+    """Response with PDF preview as base64."""
+    success: bool
+    pdf_base64: Optional[str] = None  # Base64 encoded PDF data
+    filename: str = "preview.pdf"
+    error: Optional[str] = None
+    employee_data: Optional[Dict[str, Any]] = None  # The data used for the preview
+
+
 class TableColumnInfo(BaseModel):
     """Information about a table column."""
     name: str
@@ -231,4 +266,11 @@ class TableColumnsResponse(BaseModel):
     database_id: int
     table_id: int
     table_name: str
+    columns: List[TableColumnInfo]
+
+
+class VisualizationColumnsResponse(BaseModel):
+    """Response with available visualization columns (from query result)."""
+    visualization_id: int
+    visualization_name: str
     columns: List[TableColumnInfo]

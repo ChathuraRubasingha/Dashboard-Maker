@@ -46,6 +46,11 @@ class LetterTemplate(Base):
     table_id = Column(Integer, nullable=True)     # Metabase table ID
     table_name = Column(String(255), nullable=True)  # Table name for display
 
+    # Visualization-based data source (for multi-table JOINs)
+    # When data_source_type='visualization', use visualization_id instead of table_id
+    data_source_type = Column(String(20), default='table')  # 'table' or 'visualization'
+    visualization_id = Column(Integer, nullable=True)  # Reference to visualizations table
+
     # Placeholders detected in content
     # Format: [
     #   {"name": "emp_name", "type": "database", "column": "name"},
