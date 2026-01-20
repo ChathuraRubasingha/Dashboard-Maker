@@ -249,6 +249,7 @@ class LetterPdfPreviewResponse(BaseModel):
     """Response with PDF preview as base64."""
     success: bool
     pdf_base64: Optional[str] = None  # Base64 encoded PDF data
+    image_base64: Optional[str] = None  # Base64 encoded PNG image for clean preview
     filename: str = "preview.pdf"
     error: Optional[str] = None
     employee_data: Optional[Dict[str, Any]] = None  # The data used for the preview

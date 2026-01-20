@@ -49,6 +49,14 @@ except ImportError:
     WEASYPRINT_AVAILABLE = False
     print("WeasyPrint not available, falling back to ReportLab for PDF generation")
 
+# pdf2image for converting PDF to PNG (clean preview without viewer chrome)
+try:
+    from pdf2image import convert_from_bytes
+    PDF2IMAGE_AVAILABLE = True
+except ImportError:
+    PDF2IMAGE_AVAILABLE = False
+    print("pdf2image not available, image preview will fall back to PDF")
+
 # File-based storage for generated files (survives server restarts)
 import tempfile
 import os
@@ -492,6 +500,75 @@ class LetterService:
             print(traceback.format_exc())
             return []
 
+    async def _fetch_all_visualization_data(
+        self,
+        visualization_id: int,
+        limit: int = 100
+    ) -> List[Dict[str, Any]]:
+        """Fetch all data from a visualization (for dropdown population).
+
+        This executes the visualization query and returns all results.
+        """
+        try:
+            # Get visualization from database
+            query = select(Visualization).where(Visualization.id == visualization_id)
+            result = await self.db.execute(query)
+            visualization = result.scalar_one_or_none()
+
+            if not visualization:
+                print(f"[_fetch_all_visualization_data] Visualization {visualization_id} not found")
+                return []
+
+            # Execute the visualization query
+            query_result = None
+
+            if visualization.metabase_question_id:
+                query_result = await self.metabase.execute_question(visualization.metabase_question_id)
+            elif visualization.query_type == "mbql" and visualization.mbql_query and visualization.database_id:
+                stored_query = visualization.mbql_query
+                if isinstance(stored_query, dict):
+                    database_id = stored_query.get("database", visualization.database_id)
+                    query_data = stored_query.get("query", stored_query)
+                else:
+                    database_id = visualization.database_id
+                    query_data = stored_query
+                # Add limit to the query
+                if isinstance(query_data, dict):
+                    query_data = {**query_data, "limit": limit}
+                query_result = await self.metabase.execute_mbql_query(database_id, query_data, timeout=120.0)
+            elif visualization.query_type == "native" and visualization.native_query and visualization.database_id:
+                # For native queries, wrap with LIMIT
+                sql = visualization.native_query
+                if "LIMIT" not in sql.upper():
+                    sql = f"SELECT * FROM ({sql}) AS subquery LIMIT {limit}"
+                query_result = await self.metabase.execute_native_query(
+                    visualization.database_id,
+                    sql,
+                    timeout=120.0
+                )
+
+            if not query_result or "data" not in query_result:
+                print(f"[_fetch_all_visualization_data] No data returned from visualization {visualization_id}")
+                return []
+
+            # Parse result
+            data = query_result["data"]
+            cols = data.get("cols", [])
+            rows = data.get("rows", [])
+            column_names = [col.get("name", f"col_{i}") for i, col in enumerate(cols)]
+
+            print(f"[_fetch_all_visualization_data] Got {len(rows)} rows, columns: {column_names}")
+
+            # Convert all rows to dicts
+            results = [dict(zip(column_names, row)) for row in rows]
+            return results[:limit]
+
+        except Exception as e:
+            print(f"[_fetch_all_visualization_data] Error: {e}")
+            import traceback
+            print(traceback.format_exc())
+            return []
+
     async def _fetch_visualization_data(
         self,
         visualization_id: int,
@@ -584,6 +661,108 @@ class LetterService:
             import traceback
             print(traceback.format_exc())
             return []
+
+    # ==================== Available Records ====================
+
+    async def get_available_records(
+        self,
+        template_id: int,
+        id_column: str,
+        search: str = "",
+        limit: int = 50
+    ) -> List[Dict[str, Any]]:
+        """Get available records from template's data source for selection dropdown."""
+        from app.services.metabase import MetabaseService
+
+        template = await self.get_template(template_id)
+        if not template:
+            print(f"[get_available_records] Template {template_id} not found")
+            return []
+
+        metabase = MetabaseService()
+
+        print(f"[get_available_records] Template: {template.name}, data_source_type: {template.data_source_type}")
+        print(f"[get_available_records] database_id: {template.database_id}, table_id: {template.table_id}, visualization_id: {template.visualization_id}")
+        print(f"[get_available_records] id_column: {id_column}, search: '{search}', limit: {limit}")
+
+        # Check data source type
+        if template.data_source_type == "visualization" and template.visualization_id:
+            # Fetch data from visualization (using the all-records method)
+            print(f"[get_available_records] Fetching from visualization {template.visualization_id}")
+            data = await self._fetch_all_visualization_data(template.visualization_id, limit=limit * 2)
+            print(f"[get_available_records] Visualization returned {len(data) if data else 0} records")
+            if not data:
+                return []
+
+            # Filter by search if provided
+            if search:
+                search_lower = search.lower()
+                data = [
+                    row for row in data
+                    if any(
+                        search_lower in str(v).lower()
+                        for v in row.values()
+                    )
+                ]
+                print(f"[get_available_records] After search filter: {len(data)} records")
+
+            # Limit results
+            result = data[:limit]
+            print(f"[get_available_records] Returning {len(result)} records")
+            return result
+
+        elif template.database_id and template.table_id:
+            # Fetch data from database table
+            print(f"[get_available_records] Fetching from database table {template.table_id}")
+            try:
+                # Build query to fetch records
+                # We'll get the ID column and any other columns that might be useful for display
+                query_data = {
+                    "database": template.database_id,
+                    "type": "query",
+                    "query": {
+                        "source-table": template.table_id,
+                        "limit": limit * 2  # Fetch extra for filtering
+                    }
+                }
+
+                result = await metabase.execute_query(query_data)
+                rows = result.get("data", {}).get("rows", [])
+                cols = result.get("data", {}).get("cols", [])
+                print(f"[get_available_records] Database query returned {len(rows)} rows, {len(cols)} cols")
+
+                if not rows or not cols:
+                    return []
+
+                # Convert to list of dicts
+                col_names = [c.get("name", f"col_{i}") for i, c in enumerate(cols)]
+                records = []
+                for row in rows:
+                    record = {col_names[i]: row[i] for i in range(len(col_names))}
+                    records.append(record)
+
+                # Filter by search if provided
+                if search:
+                    search_lower = search.lower()
+                    records = [
+                        row for row in records
+                        if any(
+                            search_lower in str(v).lower()
+                            for v in row.values()
+                        )
+                    ]
+
+                # Limit results
+                return records[:limit]
+
+            except Exception as e:
+                print(f"[get_available_records] Error fetching records from database: {e}")
+                import traceback
+                print(traceback.format_exc())
+                return []
+
+        print(f"[get_available_records] No valid data source found - returning empty list")
+        return []
 
     # ==================== Letter Preview ====================
 
@@ -686,12 +865,27 @@ class LetterService:
                 template.header_footer or {},
             )
 
-            # Convert to base64
+            # Convert PDF to base64
             pdf_base64 = base64.b64encode(pdf_bytes).decode('utf-8')
+
+            # Convert PDF to PNG image for clean preview (no viewer chrome)
+            image_base64 = None
+            if PDF2IMAGE_AVAILABLE:
+                try:
+                    images = convert_from_bytes(pdf_bytes, dpi=150, first_page=1, last_page=1)
+                    if images:
+                        img_buffer = BytesIO()
+                        images[0].save(img_buffer, format='PNG')
+                        img_buffer.seek(0)
+                        image_base64 = base64.b64encode(img_buffer.getvalue()).decode('utf-8')
+                except Exception as img_err:
+                    print(f"Error converting PDF to image: {img_err}")
+                    # Fall back to PDF preview
 
             return LetterPdfPreviewResponse(
                 success=True,
                 pdf_base64=pdf_base64,
+                image_base64=image_base64,
                 filename=f"preview_{data.employee_id}.pdf",
                 employee_data=employee_data
             )
@@ -966,6 +1160,65 @@ class LetterService:
             print(traceback.format_exc())
             return None
 
+    def _convert_font_tags_to_spans(self, content: str) -> str:
+        """Convert legacy <font> tags to <span> with inline styles.
+
+        The browser's document.execCommand generates <font> tags for font changes,
+        but WeasyPrint handles <span style="..."> better.
+
+        Converts:
+        - <font face="Arial">text</font> -> <span style="font-family: Arial;">text</span>
+        - <font color="#ff0000">text</font> -> <span style="color: #ff0000;">text</span>
+        - <font size="4">text</font> -> <span style="font-size: 18px;">text</span>
+        """
+        import re
+
+        # Font size mapping (browser's execCommand uses 1-7 scale)
+        size_map = {
+            '1': '10px', '2': '13px', '3': '16px', '4': '18px',
+            '5': '24px', '6': '32px', '7': '48px'
+        }
+
+        def convert_font_tag(match):
+            tag_content = match.group(1)  # The attributes part
+            inner_text = match.group(2)   # The content inside <font>...</font>
+
+            styles = []
+
+            # Extract face attribute
+            face_match = re.search(r'face\s*=\s*["\']?([^"\'>\s]+)["\']?', tag_content, re.IGNORECASE)
+            if face_match:
+                styles.append(f"font-family: {face_match.group(1)}")
+
+            # Extract color attribute
+            color_match = re.search(r'color\s*=\s*["\']?([^"\'>\s]+)["\']?', tag_content, re.IGNORECASE)
+            if color_match:
+                styles.append(f"color: {color_match.group(1)}")
+
+            # Extract size attribute
+            size_match = re.search(r'size\s*=\s*["\']?([^"\'>\s]+)["\']?', tag_content, re.IGNORECASE)
+            if size_match:
+                size_val = size_match.group(1)
+                if size_val in size_map:
+                    styles.append(f"font-size: {size_map[size_val]}")
+
+            if styles:
+                return f'<span style="{"; ".join(styles)};">{inner_text}</span>'
+            else:
+                return inner_text
+
+        # Match <font ...>...</font> tags (handle nested tags carefully)
+        # Use non-greedy matching for the inner content
+        font_pattern = re.compile(r'<font\s+([^>]*)>(.*?)</font>', re.IGNORECASE | re.DOTALL)
+
+        # Keep converting until no more font tags (handles nested cases)
+        prev_content = None
+        while prev_content != content:
+            prev_content = content
+            content = font_pattern.sub(convert_font_tag, content)
+
+        return content
+
     def _replace_placeholders(
         self,
         content: str,
@@ -1058,6 +1311,19 @@ class LetterService:
             content, placeholders, employee_data, manual_values
         )
 
+        # Convert legacy <font> tags to modern <span> with inline styles
+        # This ensures WeasyPrint properly renders font attributes
+        final_content = self._convert_font_tags_to_spans(final_content)
+
+        # Debug: Print the content being rendered
+        print(f"[PDF DEBUG] ========== START PDF GENERATION ==========")
+        print(f"[PDF DEBUG] Content (full): {final_content}")
+        print(f"[PDF DEBUG] Style: {style}")
+        print(f"[PDF DEBUG] Page settings: {page_settings}")
+        print(f"[PDF DEBUG] Header/Footer: {header_footer}")
+        print(f"[PDF DEBUG] Calculated margins (mm): top={top_margin_mm + content_top_offset_mm}, right={right_margin_mm}, bottom={bottom_margin_mm}, left={left_margin_mm}")
+        print(f"[PDF DEBUG] Content top offset (mm): {content_top_offset_mm}")
+
         # Get page size dimensions in mm
         page_size_mm = {
             'A4': {'width': 210, 'height': 297},
@@ -1077,10 +1343,16 @@ class LetterService:
         # Get margins (in pixels, convert to mm: 1px ≈ 0.264583mm at 96dpi)
         margins = page_settings.get('margins', {})
         px_to_mm = 0.264583
-        top_margin = margins.get('top', 72) * px_to_mm
-        right_margin = margins.get('right', 72) * px_to_mm
-        bottom_margin = margins.get('bottom', 72) * px_to_mm
-        left_margin = margins.get('left', 72) * px_to_mm
+        top_margin_mm = margins.get('top', 72) * px_to_mm
+        right_margin_mm = margins.get('right', 72) * px_to_mm
+        bottom_margin_mm = margins.get('bottom', 72) * px_to_mm
+        left_margin_mm = margins.get('left', 72) * px_to_mm
+
+        # Add content top offset if letterhead is enabled
+        content_top_offset_mm = 0
+        if header_footer and header_footer.get('enabled'):
+            content_top_offset = header_footer.get('contentTopOffset', 0)
+            content_top_offset_mm = content_top_offset * px_to_mm
 
         # Get style settings
         font_size = style.get('fontSize', 14)
@@ -1090,18 +1362,17 @@ class LetterService:
 
         # Prepare background image CSS if letterhead is enabled
         background_css = ""
+        bg_opacity = 1.0
         if header_footer and header_footer.get('enabled') and header_footer.get('backgroundImage'):
             bg_image = header_footer.get('backgroundImage', '')
-            opacity = header_footer.get('opacity', 100) / 100
+            bg_opacity = header_footer.get('opacity', 100) / 100
             if bg_image:
-                background_css = f"""
-                    background-image: url('{bg_image}');
-                    background-size: cover;
-                    background-position: center top;
-                    background-repeat: no-repeat;
-                """
+                background_css = f"background-image: url('{bg_image}');"
 
         # Build HTML document
+        # Strategy: Use @page with NO margins so background covers full page
+        # Then use padding on the content wrapper to create margins + content offset
+        # This matches how the editor works (background absolute, content has padding)
         html_content = f"""
 <!DOCTYPE html>
 <html>
@@ -1110,7 +1381,7 @@ class LetterService:
     <style>
         @page {{
             size: {page_width}mm {page_height}mm;
-            margin: {top_margin}mm {right_margin}mm {bottom_margin}mm {left_margin}mm;
+            margin: 0;
         }}
 
         html, body {{
@@ -1120,41 +1391,118 @@ class LetterService:
             font-size: {font_size}px;
             line-height: {line_height};
             color: {text_color};
+            width: {page_width}mm;
+            min-height: {page_height}mm;
         }}
 
         body {{
             position: relative;
         }}
 
-        /* Background layer for letterhead */
+        /* Background layer for letterhead - covers entire page */
         .background-layer {{
             position: fixed;
             top: 0;
             left: 0;
-            width: 100%;
-            height: 100%;
+            width: {page_width}mm;
+            height: {page_height}mm;
             z-index: -1;
             {background_css}
+            background-size: cover;
+            background-position: center top;
+            background-repeat: no-repeat;
+            opacity: {bg_opacity};
         }}
 
-        /* Content layer */
+        /* Content layer with padding for margins */
         .content {{
             position: relative;
             z-index: 1;
+            box-sizing: border-box;
+            padding-top: {top_margin_mm + content_top_offset_mm}mm;
+            padding-right: {right_margin_mm}mm;
+            padding-bottom: {bottom_margin_mm}mm;
+            padding-left: {left_margin_mm}mm;
+            min-height: {page_height}mm;
         }}
 
-        /* Preserve inline styles from the editor */
-        span[style] {{
-            /* Allow all inline styles */
+        /* ========================================
+           EDITOR FORMATTING SUPPORT
+           Support all HTML elements generated by
+           document.execCommand in the editor
+           ======================================== */
+
+        /* Bold text */
+        b, strong {{
+            font-weight: bold;
         }}
 
-        /* Typography */
+        /* Italic text */
+        i, em {{
+            font-style: italic;
+        }}
+
+        /* Underline text */
+        u {{
+            text-decoration: underline;
+        }}
+
+        /* Strikethrough text */
+        s, strike, del {{
+            text-decoration: line-through;
+        }}
+
+        /* Legacy font tags are converted to spans in Python preprocessing */
+        /* This is a fallback in case any remain */
+        font[size="1"] {{ font-size: 10px; }}
+        font[size="2"] {{ font-size: 13px; }}
+        font[size="3"] {{ font-size: 16px; }}
+        font[size="4"] {{ font-size: 18px; }}
+        font[size="5"] {{ font-size: 24px; }}
+        font[size="6"] {{ font-size: 32px; }}
+        font[size="7"] {{ font-size: 48px; }}
+
+        /* Preserve ALL inline styles from spans */
+        span {{
+            /* Inline styles are applied directly */
+        }}
+
+        /* Text alignment (from execCommand justify*) */
+        div[align="left"], p[align="left"] {{
+            text-align: left;
+        }}
+        div[align="center"], p[align="center"] {{
+            text-align: center;
+        }}
+        div[align="right"], p[align="right"] {{
+            text-align: right;
+        }}
+        div[align="justify"], p[align="justify"] {{
+            text-align: justify;
+        }}
+
+        /* Lists */
+        ul, ol {{
+            margin: 0.5em 0;
+            padding-left: 2em;
+        }}
+        li {{
+            margin: 0.25em 0;
+        }}
+
+        /* Typography defaults */
         p {{
             margin: 0 0 0.5em 0;
         }}
 
         div {{
             margin: 0;
+        }}
+
+        /* Ensure line breaks work */
+        br {{
+            display: block;
+            content: "";
         }}
     </style>
 </head>
@@ -1166,6 +1514,10 @@ class LetterService:
 </body>
 </html>
 """
+
+        # Debug: Save HTML for inspection
+        print(f"[PDF DEBUG] Generated HTML (first 2000 chars): {html_content[:2000]}")
+        print(f"[PDF DEBUG] ========== END PDF DEBUG ==========")
 
         # Generate PDF using WeasyPrint
         try:

@@ -73,6 +73,20 @@ export const letterService = {
     return response.data
   },
 
+  // ============ Available Records ============
+
+  async getAvailableRecords(params: {
+    template_id: number
+    id_column: string
+    search?: string
+    limit?: number
+  }): Promise<{ records: Record<string, any>[] }> {
+    const response = await api.get<{ records: Record<string, any>[] }>('/letters/available-records', {
+      params,
+    })
+    return response.data
+  },
+
   // ============ Letter Generation ============
 
   async previewLetter(data: LetterPreviewRequest): Promise<LetterPreviewResponse> {

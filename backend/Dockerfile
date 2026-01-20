@@ -18,6 +18,8 @@ RUN apt-get update && apt-get install -y \
     gir1.2-pango-1.0 \
     fonts-liberation \
     fonts-dejavu-core \
+    # pdf2image dependency for PDF to PNG conversion
+    poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements first for better caching

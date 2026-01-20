@@ -170,6 +170,34 @@ async def get_visualization_columns(
     return columns
 
 
+# ============ Available Records Endpoint ============
+
+@router.get("/available-records")
+async def get_available_records(
+    template_id: int,
+    id_column: str,
+    search: str = "",
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Get available records from template's data source for selection dropdown."""
+    service = LetterService(db)
+    try:
+        records = await service.get_available_records(
+            template_id=template_id,
+            id_column=id_column,
+            search=search,
+            limit=limit
+        )
+        return {"records": records}
+    except Exception as e:
+        import traceback
+        print(f"Error fetching available records: {e}")
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 # ============ Letter Generation Endpoints ============
 
 @router.post("/preview", response_model=LetterPreviewResponse)

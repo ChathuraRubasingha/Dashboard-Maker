@@ -1000,6 +1000,7 @@ export interface LetterPdfPreviewRequest {
 export interface LetterPdfPreviewResponse {
   success: boolean
   pdf_base64?: string
+  image_base64?: string  // PNG image for clean preview without PDF viewer
   filename: string
   error?: string
   employee_data?: Record<string, any>
