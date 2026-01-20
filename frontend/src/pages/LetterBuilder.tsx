@@ -33,8 +33,6 @@ import {
   Calendar,
   ToggleLeft,
   Columns,
-  PanelRightOpen,
-  PanelRightClose,
   Palette,
   FileType,
   Move,
@@ -187,17 +185,9 @@ export default function LetterBuilder() {
   const [zoom, setZoom] = useState(100)
   const [saveSuccess, setSaveSuccess] = useState(false)
 
-  // Side panel state
-  const [showSidePanel, setShowSidePanel] = useState(true)
-  const [activePanelTab, setActivePanelTab] = useState<'data' | 'layout' | 'page'>('data')
-  const [expandedSections, setExpandedSections] = useState({
-    database: true,
-    columns: true,
-    placeholders: true,
-    pageSize: true,
-    margins: true,
-    letterhead: true,
-  })
+  // Panel state - Two panel layout
+  const [showLeftPanel, setShowLeftPanel] = useState(true)
+  const [showRightPanel, setShowRightPanel] = useState(true)
 
   // Placeholder dropdown
   const [showPlaceholderDropdown, setShowPlaceholderDropdown] = useState(false)
@@ -668,10 +658,6 @@ export default function LetterBuilder() {
     }
   }
 
-  // Toggle section
-  const toggleSection = (section: keyof typeof expandedSections) => {
-    setExpandedSections(prev => ({ ...prev, [section]: !prev[section] }))
-  }
 
   // Update placeholder
   const updatePlaceholder = (name: string, updates: Partial<LetterPlaceholder>) => {
@@ -928,18 +914,6 @@ export default function LetterBuilder() {
                 {isSaving ? 'Saving...' : 'Save'}
               </button>
 
-              <div className="w-px h-6 bg-gray-200 mx-1" />
-
-              <button
-                onClick={() => setShowSidePanel(!showSidePanel)}
-                className={clsx(
-                  'p-2.5 rounded-xl transition-all duration-200',
-                  showSidePanel ? 'bg-indigo-50 text-indigo-600' : 'hover:bg-gray-100 text-gray-500'
-                )}
-                title={showSidePanel ? 'Hide Panel' : 'Show Panel'}
-              >
-                {showSidePanel ? <PanelRightClose className="w-5 h-5" /> : <PanelRightOpen className="w-5 h-5" />}
-              </button>
             </div>
           </div>
 
@@ -1194,10 +1168,209 @@ export default function LetterBuilder() {
           </div>
         </div>
 
-        {/* Main Content Area */}
+        {/* Main Content Area - Two Panel Layout */}
         <div className="flex-1 flex overflow-hidden">
+          {/* LEFT PANEL - Data Source & Fields */}
+          {showLeftPanel && (
+            <div className="w-72 bg-white border-r border-gray-200 flex flex-col overflow-hidden">
+              {/* Panel Header */}
+              <div className="px-4 py-3 border-b border-gray-100 bg-gradient-to-r from-indigo-50 to-blue-50">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Database className="w-4 h-4 text-indigo-600" />
+                    <span className="text-sm font-semibold text-gray-900">Data Source</span>
+                  </div>
+                  <button
+                    onClick={() => setShowLeftPanel(false)}
+                    className="p-1 hover:bg-white/80 rounded-lg transition-colors"
+                  >
+                    <X className="w-4 h-4 text-gray-400" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-3 space-y-4">
+                {/* Source Type Toggle */}
+                <div className="flex rounded-lg border border-gray-200 p-0.5 bg-gray-50">
+                  <button
+                    onClick={() => {
+                      setDataSourceType('table')
+                      setTableColumns([])
+                      setHasUnsavedChanges(true)
+                    }}
+                    className={clsx(
+                      'flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-medium rounded-md transition-all',
+                      dataSourceType === 'table'
+                        ? 'bg-white text-indigo-600 shadow-sm'
+                        : 'text-gray-500 hover:text-gray-700'
+                    )}
+                  >
+                    <Table2 className="w-3.5 h-3.5" />
+                    Database
+                  </button>
+                  <button
+                    onClick={() => {
+                      setDataSourceType('visualization')
+                      setTableColumns([])
+                      setHasUnsavedChanges(true)
+                    }}
+                    className={clsx(
+                      'flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-medium rounded-md transition-all',
+                      dataSourceType === 'visualization'
+                        ? 'bg-white text-indigo-600 shadow-sm'
+                        : 'text-gray-500 hover:text-gray-700'
+                    )}
+                  >
+                    <BarChart3 className="w-3.5 h-3.5" />
+                    Query
+                  </button>
+                </div>
+
+                {/* Selection Dropdown */}
+                {dataSourceType === 'table' ? (
+                  <select
+                    value={databaseId || ''}
+                    onChange={(e) => {
+                      const newDbId = e.target.value ? Number(e.target.value) : null
+                      setDatabaseId(newDbId)
+                      setTableColumns([])
+                      setHasUnsavedChanges(true)
+                    }}
+                    className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 bg-white"
+                  >
+                    <option value="">Select database...</option>
+                    {databases.map((db: MetabaseDatabase) => (
+                      <option key={db.id} value={db.id}>{db.name}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <select
+                    value={visualizationId || ''}
+                    onChange={(e) => {
+                      const newVizId = e.target.value ? Number(e.target.value) : null
+                      setVisualizationId(newVizId)
+                      setTableColumns([])
+                      setHasUnsavedChanges(true)
+                    }}
+                    className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 bg-white"
+                  >
+                    <option value="">Select visualization...</option>
+                    {visualizations.map((viz: Visualization) => (
+                      <option key={viz.id} value={viz.id}>{viz.name}</option>
+                    ))}
+                  </select>
+                )}
+
+                {/* Connection Status */}
+                {((dataSourceType === 'table' && databaseId && databaseMetadata) ||
+                  (dataSourceType === 'visualization' && visualizationId && visualizationColumnsData)) && (
+                  <div className="flex items-center gap-2 px-3 py-2 bg-emerald-50 rounded-lg border border-emerald-200">
+                    <Check className="w-4 h-4 text-emerald-600" />
+                    <span className="text-xs font-medium text-emerald-700">
+                      {dataSourceType === 'table'
+                        ? `${totalColumnCount.toLocaleString()} fields`
+                        : `${visualizationColumnsData?.columns.length} fields`}
+                    </span>
+                  </div>
+                )}
+
+                {isLoadingVizColumns && (
+                  <div className="flex items-center gap-2 px-3 py-2 bg-blue-50 rounded-lg border border-blue-200">
+                    <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
+                    <span className="text-xs text-blue-600">Loading...</span>
+                  </div>
+                )}
+
+                {/* Fields Section */}
+                {(totalColumnCount > 0 || tableColumns.length > 0) && (
+                  <>
+                    <div className="border-t border-gray-100 pt-3">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-xs font-semibold text-gray-700 uppercase tracking-wide">Fields</span>
+                        <span className="text-xs text-gray-400">
+                          {dataSourceType === 'visualization' ? tableColumns.length : totalColumnCount.toLocaleString()}
+                        </span>
+                      </div>
+
+                      {/* Search */}
+                      <div className="relative">
+                        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+                        <input
+                          type="text"
+                          value={columnSearch}
+                          onChange={(e) => setColumnSearch(e.target.value)}
+                          placeholder="Search fields..."
+                          className="w-full pl-8 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 bg-white"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Large DB prompt */}
+                    {isLargeDatabase && dataSourceType === 'table' && columnSearch.length < 2 && (
+                      <div className="text-center py-6">
+                        <Search className="w-8 h-8 text-gray-300 mx-auto mb-2" />
+                        <p className="text-xs text-gray-500">Type to search fields</p>
+                      </div>
+                    )}
+
+                    {/* Column list */}
+                    {filteredColumns.length > 0 && (
+                      <div className="space-y-1">
+                        {filteredColumns.slice(0, 50).map((col) => (
+                          <button
+                            key={`${col.table_name}-${col.name}`}
+                            onClick={() => handleInsertFromSidePanel(col.name)}
+                            className="w-full flex items-center gap-2 px-2.5 py-2 text-left hover:bg-indigo-50 rounded-lg group transition-colors"
+                          >
+                            <Hash className="w-3.5 h-3.5 text-gray-400 group-hover:text-indigo-500" />
+                            <div className="flex-1 min-w-0">
+                              <span className="text-sm text-gray-700 group-hover:text-indigo-600 truncate block">
+                                {col.display_name || col.name}
+                              </span>
+                              {col.table_name && (
+                                <span className="text-xs text-gray-400 truncate block">{col.table_name}</span>
+                              )}
+                            </div>
+                            <Plus className="w-3.5 h-3.5 text-gray-300 group-hover:text-indigo-500 opacity-0 group-hover:opacity-100 transition-opacity" />
+                          </button>
+                        ))}
+                        {hasMoreResults && (
+                          <p className="text-xs text-amber-600 text-center py-2">Refine search for more</p>
+                        )}
+                      </div>
+                    )}
+
+                    {columnSearch.length >= 2 && filteredColumns.length === 0 && (
+                      <p className="text-xs text-gray-400 text-center py-4">No fields found</p>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Document Canvas */}
-          <div className="flex-1 overflow-auto bg-gradient-to-br from-slate-100 via-gray-100 to-slate-200 flex justify-center py-8 px-4">
+          <div className="flex-1 overflow-auto bg-gradient-to-br from-slate-100 via-gray-100 to-slate-200 flex justify-center py-8 px-4 relative">
+            {/* Toggle Buttons */}
+            {!showLeftPanel && (
+              <button
+                onClick={() => setShowLeftPanel(true)}
+                className="absolute left-4 top-4 p-2 bg-white rounded-lg shadow-md hover:shadow-lg transition-shadow z-10"
+                title="Show Data Panel"
+              >
+                <Database className="w-4 h-4 text-gray-600" />
+              </button>
+            )}
+            {!showRightPanel && (
+              <button
+                onClick={() => setShowRightPanel(true)}
+                className="absolute right-4 top-4 p-2 bg-white rounded-lg shadow-md hover:shadow-lg transition-shadow z-10"
+                title="Show Settings Panel"
+              >
+                <Settings2 className="w-4 h-4 text-gray-600" />
+              </button>
+            )}
+
             <DroppableEditor id="document-editor">
               <div
                 ref={documentRef}
@@ -1213,9 +1386,7 @@ export default function LetterBuilder() {
                 {letterhead.enabled && letterhead.backgroundImage && (
                   <div
                     className="absolute inset-0 pointer-events-none"
-                    style={{
-                      opacity: letterhead.opacity / 100,
-                    }}
+                    style={{ opacity: letterhead.opacity / 100 }}
                   >
                     <img
                       src={letterhead.backgroundImage}
@@ -1246,713 +1417,312 @@ export default function LetterBuilder() {
             </DroppableEditor>
           </div>
 
-          {/* Side Panel */}
-          {showSidePanel && (
-            <div className="w-80 bg-white border-l border-gray-200/80 flex flex-col overflow-hidden shadow-lg">
-              {/* Panel Tabs */}
-              <div className="flex border-b border-gray-200 bg-gradient-to-r from-gray-50 to-slate-50">
-                {[
-                  { id: 'data', label: 'Data', icon: Database, color: 'indigo' },
-                  { id: 'layout', label: 'Layout', icon: Layout, color: 'purple' },
-                  { id: 'page', label: 'Page', icon: Settings2, color: 'pink' },
-                ].map(tab => (
+          {/* RIGHT PANEL - Placeholders & Settings */}
+          {showRightPanel && (
+            <div className="w-72 bg-white border-l border-gray-200 flex flex-col overflow-hidden">
+              {/* Panel Header */}
+              <div className="px-4 py-3 border-b border-gray-100 bg-gradient-to-r from-violet-50 to-purple-50">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Settings2 className="w-4 h-4 text-violet-600" />
+                    <span className="text-sm font-semibold text-gray-900">Settings</span>
+                  </div>
                   <button
-                    key={tab.id}
-                    onClick={() => setActivePanelTab(tab.id as any)}
-                    className={clsx(
-                      'flex-1 flex flex-col items-center gap-1.5 py-3 text-xs font-medium transition-all duration-200 border-b-2',
-                      activePanelTab === tab.id
-                        ? `text-${tab.color}-600 border-${tab.color}-500 bg-white`
-                        : 'text-gray-500 border-transparent hover:text-gray-700 hover:bg-white/50'
-                    )}
-                    style={activePanelTab === tab.id ? {
-                      color: tab.color === 'indigo' ? '#4f46e5' : tab.color === 'purple' ? '#9333ea' : '#ec4899',
-                      borderColor: tab.color === 'indigo' ? '#6366f1' : tab.color === 'purple' ? '#a855f7' : '#f472b6',
-                    } : {}}
+                    onClick={() => setShowRightPanel(false)}
+                    className="p-1 hover:bg-white/80 rounded-lg transition-colors"
                   >
-                    <tab.icon className="w-4 h-4" />
-                    {tab.label}
+                    <X className="w-4 h-4 text-gray-400" />
                   </button>
-                ))}
+                </div>
               </div>
 
-              {/* Panel Content */}
-              <div className="flex-1 overflow-y-auto p-4">
-                {/* Data Tab */}
-                {activePanelTab === 'data' && (
-                  <div className="space-y-5">
-                    {/* Data Source Selection */}
-                    <div>
-                      <button
-                        onClick={() => toggleSection('database')}
-                        className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-3"
-                      >
-                        <span className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-lg bg-indigo-100 flex items-center justify-center">
-                            <Database className="w-3.5 h-3.5 text-indigo-600" />
-                          </div>
-                          Data Source
-                        </span>
-                        {expandedSections.database ? <ChevronDown className="w-4 h-4 text-gray-400" /> : <ChevronRight className="w-4 h-4 text-gray-400" />}
-                      </button>
-
-                      {expandedSections.database && (
-                        <div className="space-y-3">
-                          {/* Data Source Type Toggle */}
-                          <div className="flex rounded-xl border border-gray-200 p-1 bg-gray-50">
-                            <button
-                              onClick={() => {
-                                setDataSourceType('table')
-                                setTableColumns([])
-                                setHasUnsavedChanges(true)
-                              }}
-                              className={clsx(
-                                'flex-1 flex items-center justify-center gap-2 py-2 px-3 text-xs font-medium rounded-lg transition-all duration-200',
-                                dataSourceType === 'table'
-                                  ? 'bg-white text-indigo-600 shadow-sm'
-                                  : 'text-gray-500 hover:text-gray-700'
-                              )}
-                            >
-                              <Table2 className="w-3.5 h-3.5" />
-                              Database
-                            </button>
-                            <button
-                              onClick={() => {
-                                setDataSourceType('visualization')
-                                setTableColumns([])
-                                setHasUnsavedChanges(true)
-                              }}
-                              className={clsx(
-                                'flex-1 flex items-center justify-center gap-2 py-2 px-3 text-xs font-medium rounded-lg transition-all duration-200',
-                                dataSourceType === 'visualization'
-                                  ? 'bg-white text-indigo-600 shadow-sm'
-                                  : 'text-gray-500 hover:text-gray-700'
-                              )}
-                            >
-                              <BarChart3 className="w-3.5 h-3.5" />
-                              Visualization
-                            </button>
-                          </div>
-
-                          {/* Database Selection */}
-                          {dataSourceType === 'table' && (
-                            <>
-                              <select
-                                value={databaseId || ''}
-                                onChange={(e) => {
-                                  const newDbId = e.target.value ? Number(e.target.value) : null
-                                  setDatabaseId(newDbId)
-                                  setTableColumns([])
-                                  setHasUnsavedChanges(true)
-                                }}
-                                className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 bg-white shadow-sm"
-                              >
-                                <option value="">Select database...</option>
-                                {databases.map((db: MetabaseDatabase) => (
-                                  <option key={db.id} value={db.id}>{db.name}</option>
-                                ))}
-                              </select>
-
-                              {databaseId && databaseMetadata && (
-                                <div className="flex items-center gap-2 p-3 bg-gradient-to-r from-emerald-50 to-green-50 rounded-xl border border-emerald-200/80">
-                                  <div className="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center">
-                                    <Check className="w-4 h-4 text-emerald-600" />
-                                  </div>
-                                  <div>
-                                    <p className="text-xs font-medium text-emerald-700">Connected</p>
-                                    <p className="text-xs text-emerald-600">{totalTableCount} tables, {totalColumnCount.toLocaleString()} fields</p>
-                                  </div>
-                                </div>
-                              )}
-                              {isLargeDatabase && (
-                                <div className="p-3 bg-amber-50 rounded-xl border border-amber-200/80">
-                                  <p className="text-xs text-amber-700 font-medium">Large database detected</p>
-                                  <p className="text-xs text-amber-600 mt-0.5">Type to search fields for better performance</p>
-                                </div>
-                              )}
-                            </>
-                          )}
-
-                          {/* Visualization Selection */}
-                          {dataSourceType === 'visualization' && (
-                            <>
-                              <select
-                                value={visualizationId || ''}
-                                onChange={(e) => {
-                                  const newVizId = e.target.value ? Number(e.target.value) : null
-                                  setVisualizationId(newVizId)
-                                  setTableColumns([])
-                                  setHasUnsavedChanges(true)
-                                }}
-                                className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 bg-white shadow-sm"
-                              >
-                                <option value="">Select visualization...</option>
-                                {visualizations.map((viz: Visualization) => (
-                                  <option key={viz.id} value={viz.id}>{viz.name}</option>
-                                ))}
-                              </select>
-
-                              {visualizationId && isLoadingVizColumns && (
-                                <div className="flex items-center gap-2 p-3 bg-blue-50 rounded-xl border border-blue-200/80">
-                                  <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
-                                  <span className="text-xs text-blue-600 font-medium">Loading columns...</span>
-                                </div>
-                              )}
-
-                              {visualizationId && visualizationColumnsData && !isLoadingVizColumns && (
-                                <div className="flex items-center gap-2 p-3 bg-gradient-to-r from-emerald-50 to-green-50 rounded-xl border border-emerald-200/80">
-                                  <div className="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center">
-                                    <Check className="w-4 h-4 text-emerald-600" />
-                                  </div>
-                                  <div>
-                                    <p className="text-xs font-medium text-emerald-700">Connected</p>
-                                    <p className="text-xs text-emerald-600">{visualizationColumnsData.columns.length} fields available</p>
-                                  </div>
-                                </div>
-                              )}
-
-                              <div className="p-3 bg-gradient-to-r from-indigo-50 to-purple-50 rounded-xl border border-indigo-200/80">
-                                <p className="text-xs text-indigo-700 font-medium">Pro tip</p>
-                                <p className="text-xs text-indigo-600 mt-0.5">Visualizations let you use complex queries with JOINs</p>
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Columns/Fields */}
-                    {(totalColumnCount > 0 || tableColumns.length > 0) && (
-                      <div>
-                        <button
-                          onClick={() => toggleSection('columns')}
-                          className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-3"
-                        >
-                          <span className="flex items-center gap-2">
-                            <div className="w-6 h-6 rounded-lg bg-purple-100 flex items-center justify-center">
-                              <Columns className="w-3.5 h-3.5 text-purple-600" />
-                            </div>
-                            Available Fields
-                            <span className="text-xs font-normal px-2 py-0.5 bg-gray-100 text-gray-500 rounded-full">
-                              {dataSourceType === 'visualization' ? tableColumns.length : totalColumnCount.toLocaleString()}
-                            </span>
-                          </span>
-                          {expandedSections.columns ? <ChevronDown className="w-4 h-4 text-gray-400" /> : <ChevronRight className="w-4 h-4 text-gray-400" />}
-                        </button>
-
-                        {expandedSections.columns && (
-                          <div className="space-y-3">
-                            <div className="relative">
-                              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                              <input
-                                type="text"
-                                value={columnSearch}
-                                onChange={(e) => setColumnSearch(e.target.value)}
-                                placeholder={isLargeDatabase && dataSourceType === 'table' ? "Type to search fields..." : "Search fields..."}
-                                className="w-full pl-9 pr-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 bg-white shadow-sm"
-                              />
-                            </div>
-
-                            {/* Large database search prompt */}
-                            {isLargeDatabase && dataSourceType === 'table' && columnSearch.length < 2 && (
-                              <div className="text-center py-8">
-                                <div className="w-12 h-12 rounded-2xl bg-gray-100 flex items-center justify-center mx-auto mb-3">
-                                  <Search className="w-6 h-6 text-gray-400" />
-                                </div>
-                                <p className="text-sm font-medium text-gray-600">Type to search</p>
-                                <p className="text-xs text-gray-400 mt-1">{totalColumnCount.toLocaleString()} fields available</p>
-                              </div>
-                            )}
-
-                            {/* Results info */}
-                            {filteredColumns.length > 0 && (
-                              <div className="flex items-center justify-between text-xs px-1">
-                                <span className="text-gray-500">Showing {filteredColumns.length} fields</span>
-                                {hasMoreResults && <span className="text-amber-600 font-medium">Refine search</span>}
-                              </div>
-                            )}
-
-                            {/* Column list */}
-                            {filteredColumns.length > 0 && (
-                              <VirtualizedColumnList
-                                columns={filteredColumns}
-                                groupedColumns={groupedColumns}
-                                onInsertColumn={handleInsertFromSidePanel}
-                              />
-                            )}
-
-                            {/* No results */}
-                            {columnSearch.length >= 2 && filteredColumns.length === 0 && (
-                              <div className="text-center py-6">
-                                <p className="text-sm text-gray-500">No fields found for "{columnSearch}"</p>
-                              </div>
-                            )}
-
-                            <p className="text-xs text-gray-400 flex items-center gap-1.5 px-1">
-                              <Grip className="w-3 h-3" />
-                              Click + or type @ in editor to insert
-                            </p>
-                          </div>
-                        )}
-                      </div>
+              <div className="flex-1 overflow-y-auto p-3 space-y-4">
+                {/* Placeholders Section */}
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-semibold text-gray-700 uppercase tracking-wide">Placeholders</span>
+                    {placeholders.length > 0 && (
+                      <span className="text-xs px-1.5 py-0.5 bg-violet-100 text-violet-600 rounded-full">
+                        {placeholders.length}
+                      </span>
                     )}
-
-                    {/* Placeholders Section - Always visible */}
-                    <div>
-                      <button
-                        onClick={() => toggleSection('placeholders')}
-                        className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-3"
-                      >
-                        <span className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-lg bg-pink-100 flex items-center justify-center">
-                            <Type className="w-3.5 h-3.5 text-pink-600" />
-                          </div>
-                          Placeholders
-                          {placeholders.length > 0 && (
-                            <span className="text-xs font-normal px-2 py-0.5 bg-pink-100 text-pink-600 rounded-full">
-                              {placeholders.length}
-                            </span>
-                          )}
-                        </span>
-                        {expandedSections.placeholders ? <ChevronDown className="w-4 h-4 text-gray-400" /> : <ChevronRight className="w-4 h-4 text-gray-400" />}
-                      </button>
-
-                      {expandedSections.placeholders && (
-                        <div className="space-y-3">
-                          {/* Add Manual Placeholder Button */}
-                          <button
-                            onClick={() => setShowAddManualModal(true)}
-                            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 border-2 border-dashed border-gray-300 rounded-xl text-sm font-medium text-gray-600 hover:border-violet-400 hover:text-violet-600 hover:bg-violet-50/50 transition-all group"
-                          >
-                            <Plus className="w-4 h-4 group-hover:scale-110 transition-transform" />
-                            Add Manual Field
-                          </button>
-
-                          {/* Placeholder Stats */}
-                          {placeholders.length > 0 && (
-                            <div className="flex gap-2 text-xs">
-                              <div className="flex items-center gap-1.5 px-2 py-1 bg-emerald-50 text-emerald-700 rounded-lg">
-                                <Database className="w-3 h-3" />
-                                <span>{placeholders.filter(p => p.type === 'database').length} DB</span>
-                              </div>
-                              <div className="flex items-center gap-1.5 px-2 py-1 bg-violet-50 text-violet-700 rounded-lg">
-                                <Pencil className="w-3 h-3" />
-                                <span>{placeholders.filter(p => p.type === 'manual').length} Manual</span>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Placeholder List */}
-                          {placeholders.length === 0 ? (
-                            <div className="text-center py-6 text-gray-400">
-                              <FileQuestion className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                              <p className="text-xs">No placeholders yet</p>
-                              <p className="text-xs mt-1">Type @{'{name}'} in editor or add manual field</p>
-                            </div>
-                          ) : (
-                            <div className="space-y-2">
-                              {placeholders.map((placeholder) => {
-                                const isDatabase = placeholder.type === 'database'
-                                const isGlobal = placeholder.scope === 'global' || !placeholder.scope
-                                return (
-                                  <div
-                                    key={placeholder.name}
-                                    className={clsx(
-                                      'p-3 rounded-xl border transition-all',
-                                      isDatabase
-                                        ? 'bg-gradient-to-r from-emerald-50/80 to-green-50/50 border-emerald-200/80'
-                                        : 'bg-gradient-to-r from-violet-50/80 to-purple-50/50 border-violet-200/80'
-                                    )}
-                                  >
-                                    {/* Header Row */}
-                                    <div className="flex items-center justify-between mb-2">
-                                      <div className="flex items-center gap-2">
-                                        <div className={clsx(
-                                          'w-5 h-5 rounded-md flex items-center justify-center',
-                                          isDatabase ? 'bg-emerald-100' : 'bg-violet-100'
-                                        )}>
-                                          {isDatabase ? (
-                                            <Database className="w-3 h-3 text-emerald-600" />
-                                          ) : (
-                                            <Pencil className="w-3 h-3 text-violet-600" />
-                                          )}
-                                        </div>
-                                        <code className={clsx(
-                                          'text-xs font-semibold px-2 py-0.5 rounded-md',
-                                          isDatabase ? 'text-emerald-700 bg-emerald-100' : 'text-violet-700 bg-violet-100'
-                                        )}>
-                                          @{'{' + placeholder.name + '}'}
-                                        </code>
-                                      </div>
-                                      <button
-                                        onClick={() => removePlaceholder(placeholder.name)}
-                                        className="p-1 hover:bg-red-100 rounded-lg transition-colors group"
-                                      >
-                                        <X className="w-3.5 h-3.5 text-gray-400 group-hover:text-red-500" />
-                                      </button>
-                                    </div>
-
-                                    {/* Type Toggle */}
-                                    <div className="flex items-center gap-2 mb-2">
-                                      <button
-                                        onClick={() => updatePlaceholder(placeholder.name, {
-                                          type: 'database',
-                                          scope: undefined,
-                                        })}
-                                        className={clsx(
-                                          'flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-all',
-                                          isDatabase
-                                            ? 'bg-emerald-500 text-white shadow-sm'
-                                            : 'bg-white/80 text-gray-600 hover:bg-emerald-50 border border-gray-200'
-                                        )}
-                                      >
-                                        <Database className="w-3 h-3" />
-                                        Database
-                                      </button>
-                                      <button
-                                        onClick={() => updatePlaceholder(placeholder.name, {
-                                          type: 'manual',
-                                          scope: 'global',
-                                        })}
-                                        className={clsx(
-                                          'flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-all',
-                                          !isDatabase
-                                            ? 'bg-violet-500 text-white shadow-sm'
-                                            : 'bg-white/80 text-gray-600 hover:bg-violet-50 border border-gray-200'
-                                        )}
-                                      >
-                                        <Pencil className="w-3 h-3" />
-                                        Manual
-                                      </button>
-                                    </div>
-
-                                    {/* Scope Selection for Manual */}
-                                    {!isDatabase && (
-                                      <div className="flex items-center gap-2">
-                                        <button
-                                          onClick={() => updatePlaceholder(placeholder.name, { scope: 'global' })}
-                                          className={clsx(
-                                            'flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-all',
-                                            isGlobal
-                                              ? 'bg-amber-100 text-amber-700 border border-amber-200'
-                                              : 'bg-white/80 text-gray-500 hover:bg-amber-50 border border-gray-200'
-                                          )}
-                                        >
-                                          <Globe className="w-3 h-3" />
-                                          Same for All
-                                        </button>
-                                        <button
-                                          onClick={() => updatePlaceholder(placeholder.name, { scope: 'per_employee' })}
-                                          className={clsx(
-                                            'flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-all',
-                                            !isGlobal
-                                              ? 'bg-indigo-100 text-indigo-700 border border-indigo-200'
-                                              : 'bg-white/80 text-gray-500 hover:bg-indigo-50 border border-gray-200'
-                                          )}
-                                        >
-                                          <Users className="w-3 h-3" />
-                                          Per Recipient
-                                        </button>
-                                      </div>
-                                    )}
-                                  </div>
-                                )
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
                   </div>
-                )}
 
-                {/* Layout Tab */}
-                {activePanelTab === 'layout' && (
-                  <div className="space-y-5">
-                    {/* Letterhead Section */}
-                    <div>
-                      <button
-                        onClick={() => toggleSection('letterhead')}
-                        className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-3"
-                      >
-                        <span className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-lg bg-purple-100 flex items-center justify-center">
-                            <ImageIcon className="w-3.5 h-3.5 text-purple-600" />
-                          </div>
-                          Letterhead Background
-                        </span>
-                        {expandedSections.letterhead ? <ChevronDown className="w-4 h-4 text-gray-400" /> : <ChevronRight className="w-4 h-4 text-gray-400" />}
-                      </button>
+                  {/* Add Manual Button */}
+                  <button
+                    onClick={() => setShowAddManualModal(true)}
+                    className="w-full flex items-center justify-center gap-2 px-3 py-2 border border-dashed border-gray-300 rounded-lg text-xs font-medium text-gray-500 hover:border-violet-400 hover:text-violet-600 hover:bg-violet-50/50 transition-all"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Manual Field
+                  </button>
 
-                      {expandedSections.letterhead && (
-                        <div className="space-y-3">
-                          {letterhead.backgroundImage ? (
-                            <div className="relative group">
-                              <img
-                                src={letterhead.backgroundImage}
-                                alt="Letterhead"
-                                className="w-full h-auto rounded-xl border border-gray-200 object-contain shadow-sm"
-                                style={{ maxHeight: '180px' }}
-                              />
-                              <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity rounded-xl flex items-center justify-center">
-                                <button
-                                  onClick={removeLetterhead}
-                                  className="p-2 bg-red-500 text-white rounded-xl hover:bg-red-600 transition-colors shadow-lg"
-                                  title="Remove letterhead"
-                                >
-                                  <Trash2 className="w-5 h-5" />
-                                </button>
+                  {/* Placeholder List */}
+                  {placeholders.length > 0 && (
+                    <div className="mt-2 space-y-1.5">
+                      {placeholders.map((placeholder) => {
+                        const isManual = placeholder.type === 'manual'
+                        const isGlobal = placeholder.scope === 'global' || !placeholder.scope
+                        return (
+                          <div
+                            key={placeholder.name}
+                            className={clsx(
+                              'px-2.5 py-2 rounded-lg border',
+                              isManual ? 'bg-violet-50/50 border-violet-200' : 'bg-emerald-50/50 border-emerald-200'
+                            )}
+                          >
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                {isManual ? (
+                                  <Pencil className="w-3 h-3 text-violet-500 flex-shrink-0" />
+                                ) : (
+                                  <Database className="w-3 h-3 text-emerald-500 flex-shrink-0" />
+                                )}
+                                <code className="text-xs font-medium text-gray-700 truncate">
+                                  {placeholder.name}
+                                </code>
                               </div>
+                              <button
+                                onClick={() => removePlaceholder(placeholder.name)}
+                                className="p-0.5 hover:bg-red-100 rounded transition-colors"
+                              >
+                                <X className="w-3 h-3 text-gray-400 hover:text-red-500" />
+                              </button>
                             </div>
-                          ) : (
-                            <button
-                              onClick={() => letterheadInputRef.current?.click()}
-                              className="w-full flex flex-col items-center justify-center gap-3 p-8 border-2 border-dashed border-gray-300 rounded-xl hover:border-indigo-400 hover:bg-indigo-50/30 transition-all duration-200 group"
-                            >
-                              <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-purple-100 to-indigo-100 flex items-center justify-center group-hover:scale-110 transition-transform">
-                                <Upload className="w-7 h-7 text-indigo-500" />
-                              </div>
-                              <div className="text-center">
-                                <span className="text-sm font-medium text-gray-700 block">Upload Letterhead</span>
-                                <span className="text-xs text-gray-400 mt-1 block">PNG, JPG up to 10MB</span>
-                              </div>
-                            </button>
-                          )}
-                          <input
-                            ref={letterheadInputRef}
-                            type="file"
-                            accept="image/*"
-                            onChange={handleLetterheadUpload}
-                            className="hidden"
-                          />
-
-                          {letterhead.backgroundImage && (
-                            <div className="space-y-4 pt-2">
-                              <div className="flex items-center justify-between">
-                                <label className="text-sm text-gray-600 font-medium">Enable letterhead</label>
+                            {isManual && (
+                              <div className="flex gap-1 mt-1.5">
                                 <button
-                                  onClick={() => {
-                                    setLetterhead(prev => ({ ...prev, enabled: !prev.enabled }))
-                                    setHasUnsavedChanges(true)
-                                  }}
+                                  onClick={() => updatePlaceholder(placeholder.name, { scope: 'global' })}
                                   className={clsx(
-                                    'relative w-12 h-6 rounded-full transition-colors duration-200',
-                                    letterhead.enabled ? 'bg-indigo-500' : 'bg-gray-300'
+                                    'flex-1 text-xs py-1 rounded transition-all',
+                                    isGlobal ? 'bg-amber-100 text-amber-700' : 'bg-white text-gray-400 hover:bg-amber-50'
                                   )}
                                 >
-                                  <span
-                                    className={clsx(
-                                      'absolute top-0.5 w-5 h-5 bg-white rounded-full shadow-sm transition-transform duration-200',
-                                      letterhead.enabled ? 'translate-x-6' : 'translate-x-0.5'
-                                    )}
-                                  />
+                                  Global
+                                </button>
+                                <button
+                                  onClick={() => updatePlaceholder(placeholder.name, { scope: 'per_employee' })}
+                                  className={clsx(
+                                    'flex-1 text-xs py-1 rounded transition-all',
+                                    !isGlobal ? 'bg-indigo-100 text-indigo-700' : 'bg-white text-gray-400 hover:bg-indigo-50'
+                                  )}
+                                >
+                                  Per Row
                                 </button>
                               </div>
-
-                              <div>
-                                <label className="flex items-center justify-between text-sm text-gray-600 font-medium mb-2">
-                                  <span>Opacity</span>
-                                  <span className="text-indigo-600">{letterhead.opacity}%</span>
-                                </label>
-                                <input
-                                  type="range"
-                                  value={letterhead.opacity}
-                                  onChange={(e) => {
-                                    setLetterhead(prev => ({ ...prev, opacity: Number(e.target.value) }))
-                                    setHasUnsavedChanges(true)
-                                  }}
-                                  min={10}
-                                  max={100}
-                                  className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-500"
-                                />
-                              </div>
-
-                              <div>
-                                <label className="flex items-center justify-between text-sm text-gray-600 font-medium mb-2">
-                                  <span>Content Top Offset</span>
-                                  <span className="text-indigo-600">{letterhead.contentTopOffset}px</span>
-                                </label>
-                                <input
-                                  type="range"
-                                  value={letterhead.contentTopOffset}
-                                  onChange={(e) => {
-                                    setLetterhead(prev => ({ ...prev, contentTopOffset: Number(e.target.value) }))
-                                    setHasUnsavedChanges(true)
-                                  }}
-                                  min={0}
-                                  max={300}
-                                  className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-500"
-                                />
-                                <p className="text-xs text-gray-500 mt-1">
-                                  Extra space from top margin to avoid letterhead overlap
-                                </p>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      )}
+                            )}
+                          </div>
+                        )
+                      })}
                     </div>
+                  )}
 
-                    {/* Info */}
-                    <div className="p-4 bg-gradient-to-r from-indigo-50 to-purple-50 rounded-xl border border-indigo-200/80">
-                      <div className="flex gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-indigo-100 flex items-center justify-center flex-shrink-0">
-                          <Sparkles className="w-4 h-4 text-indigo-600" />
+                  {placeholders.length === 0 && (
+                    <p className="text-xs text-gray-400 text-center py-3">
+                      Type @{'{field}'} in editor to add
+                    </p>
+                  )}
+                </div>
+
+                {/* Divider */}
+                <div className="border-t border-gray-100" />
+
+                {/* Page Settings */}
+                <div>
+                  <span className="text-xs font-semibold text-gray-700 uppercase tracking-wide block mb-2">Page</span>
+
+                  {/* Page Size */}
+                  <div className="space-y-1.5">
+                    {Object.entries(PAGE_SIZES).map(([key, value]) => (
+                      <label
+                        key={key}
+                        className={clsx(
+                          'flex items-center gap-2 px-2.5 py-2 rounded-lg border cursor-pointer transition-all',
+                          pageSize === key
+                            ? 'border-indigo-300 bg-indigo-50'
+                            : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
+                        )}
+                      >
+                        <input
+                          type="radio"
+                          name="pageSize"
+                          value={key}
+                          checked={pageSize === key}
+                          onChange={() => {
+                            setPageSize(key as 'A4' | 'Letter' | 'Legal')
+                            setHasUnsavedChanges(true)
+                          }}
+                          className="w-3.5 h-3.5 text-indigo-600"
+                        />
+                        <span className="text-xs font-medium text-gray-700">{value.label}</span>
+                        <span className="text-xs text-gray-400">{value.desc}</span>
+                      </label>
+                    ))}
+                  </div>
+
+                  {/* Orientation */}
+                  <div className="flex gap-1.5 mt-3">
+                    <button
+                      onClick={() => { setPageOrientation('portrait'); setHasUnsavedChanges(true) }}
+                      className={clsx(
+                        'flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-medium rounded-lg border transition-all',
+                        pageOrientation === 'portrait'
+                          ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                          : 'border-gray-200 text-gray-500 hover:bg-gray-50'
+                      )}
+                    >
+                      <div className="w-3 h-4 border-2 border-current rounded-sm" />
+                      Portrait
+                    </button>
+                    <button
+                      onClick={() => { setPageOrientation('landscape'); setHasUnsavedChanges(true) }}
+                      className={clsx(
+                        'flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-medium rounded-lg border transition-all',
+                        pageOrientation === 'landscape'
+                          ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                          : 'border-gray-200 text-gray-500 hover:bg-gray-50'
+                      )}
+                    >
+                      <div className="w-4 h-3 border-2 border-current rounded-sm" />
+                      Landscape
+                    </button>
+                  </div>
+                </div>
+
+                {/* Divider */}
+                <div className="border-t border-gray-100" />
+
+                {/* Margins */}
+                <div>
+                  <span className="text-xs font-semibold text-gray-700 uppercase tracking-wide block mb-2">Margins (px)</span>
+                  <div className="grid grid-cols-2 gap-2">
+                    {['top', 'right', 'bottom', 'left'].map((side) => (
+                      <div key={side}>
+                        <label className="text-xs text-gray-400 capitalize">{side}</label>
+                        <input
+                          type="number"
+                          value={pageMargins[side as keyof typeof pageMargins]}
+                          onChange={(e) => {
+                            setPageMargins({ ...pageMargins, [side]: Number(e.target.value) })
+                            setHasUnsavedChanges(true)
+                          }}
+                          className="w-full px-2 py-1.5 text-sm border border-gray-200 rounded-lg focus:ring-1 focus:ring-indigo-500 bg-white"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Divider */}
+                <div className="border-t border-gray-100" />
+
+                {/* Letterhead */}
+                <div>
+                  <span className="text-xs font-semibold text-gray-700 uppercase tracking-wide block mb-2">Letterhead</span>
+                  {letterhead.backgroundImage ? (
+                    <div className="space-y-2">
+                      <div className="relative group">
+                        <img
+                          src={letterhead.backgroundImage}
+                          alt="Letterhead"
+                          className="w-full h-20 object-cover rounded-lg border border-gray-200"
+                        />
+                        <button
+                          onClick={removeLetterhead}
+                          className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity rounded-lg flex items-center justify-center"
+                        >
+                          <Trash2 className="w-5 h-5 text-white" />
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs text-gray-500">Enabled</span>
+                        <button
+                          onClick={() => {
+                            setLetterhead(prev => ({ ...prev, enabled: !prev.enabled }))
+                            setHasUnsavedChanges(true)
+                          }}
+                          className={clsx(
+                            'relative w-9 h-5 rounded-full transition-colors',
+                            letterhead.enabled ? 'bg-indigo-500' : 'bg-gray-300'
+                          )}
+                        >
+                          <span className={clsx(
+                            'absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform',
+                            letterhead.enabled ? 'translate-x-4' : 'translate-x-0.5'
+                          )} />
+                        </button>
+                      </div>
+                      <div>
+                        <div className="flex justify-between text-xs text-gray-500 mb-1">
+                          <span>Opacity</span>
+                          <span>{letterhead.opacity}%</span>
                         </div>
-                        <p className="text-xs text-indigo-700 leading-relaxed">
-                          Upload your letterhead design as a full-page background. Your letter content will appear on top of the image.
-                        </p>
+                        <input
+                          type="range"
+                          value={letterhead.opacity}
+                          onChange={(e) => {
+                            setLetterhead(prev => ({ ...prev, opacity: Number(e.target.value) }))
+                            setHasUnsavedChanges(true)
+                          }}
+                          min={10}
+                          max={100}
+                          className="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-500"
+                        />
+                      </div>
+                      <div>
+                        <div className="flex justify-between text-xs text-gray-500 mb-1">
+                          <span>Top Offset</span>
+                          <span>{letterhead.contentTopOffset}px</span>
+                        </div>
+                        <input
+                          type="range"
+                          value={letterhead.contentTopOffset}
+                          onChange={(e) => {
+                            setLetterhead(prev => ({ ...prev, contentTopOffset: Number(e.target.value) }))
+                            setHasUnsavedChanges(true)
+                          }}
+                          min={0}
+                          max={300}
+                          className="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-500"
+                        />
                       </div>
                     </div>
+                  ) : (
+                    <button
+                      onClick={() => letterheadInputRef.current?.click()}
+                      className="w-full flex items-center justify-center gap-2 py-4 border border-dashed border-gray-300 rounded-lg text-xs text-gray-500 hover:border-indigo-400 hover:text-indigo-600 hover:bg-indigo-50/50 transition-all"
+                    >
+                      <Upload className="w-4 h-4" />
+                      Upload Background
+                    </button>
+                  )}
+                  <input
+                    ref={letterheadInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleLetterheadUpload}
+                    className="hidden"
+                  />
+                </div>
+
+                {/* Divider */}
+                <div className="border-t border-gray-100" />
+
+                {/* Zoom */}
+                <div>
+                  <div className="flex justify-between text-xs mb-1">
+                    <span className="font-semibold text-gray-700 uppercase tracking-wide">Zoom</span>
+                    <span className="text-indigo-600 font-medium">{zoom}%</span>
                   </div>
-                )}
-
-                {/* Page Tab */}
-                {activePanelTab === 'page' && (
-                  <div className="space-y-5">
-                    {/* Page Size */}
-                    <div>
-                      <button
-                        onClick={() => toggleSection('pageSize')}
-                        className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-3"
-                      >
-                        <span className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-lg bg-pink-100 flex items-center justify-center">
-                            <FileType className="w-3.5 h-3.5 text-pink-600" />
-                          </div>
-                          Page Size
-                        </span>
-                        {expandedSections.pageSize ? <ChevronDown className="w-4 h-4 text-gray-400" /> : <ChevronRight className="w-4 h-4 text-gray-400" />}
-                      </button>
-
-                      {expandedSections.pageSize && (
-                        <div className="space-y-3">
-                          <div className="space-y-2">
-                            {Object.entries(PAGE_SIZES).map(([key, value]) => (
-                              <label
-                                key={key}
-                                className={clsx(
-                                  'flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-all duration-200',
-                                  pageSize === key
-                                    ? 'border-indigo-400 bg-indigo-50 ring-2 ring-indigo-500/20'
-                                    : 'border-gray-200 hover:border-gray-300 bg-white hover:bg-gray-50'
-                                )}
-                              >
-                                <input
-                                  type="radio"
-                                  name="pageSize"
-                                  value={key}
-                                  checked={pageSize === key}
-                                  onChange={() => {
-                                    setPageSize(key as 'A4' | 'Letter' | 'Legal')
-                                    setHasUnsavedChanges(true)
-                                  }}
-                                  className="w-4 h-4 text-indigo-600 focus:ring-indigo-500"
-                                />
-                                <div className="flex-1">
-                                  <span className="text-sm font-medium text-gray-700">{value.label}</span>
-                                  <span className="text-xs text-gray-400 ml-2">{value.desc}</span>
-                                </div>
-                              </label>
-                            ))}
-                          </div>
-
-                          <div className="pt-2">
-                            <label className="block text-sm font-medium text-gray-600 mb-2">Orientation</label>
-                            <div className="flex gap-2">
-                              <button
-                                onClick={() => {
-                                  setPageOrientation('portrait')
-                                  setHasUnsavedChanges(true)
-                                }}
-                                className={clsx(
-                                  'flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium border rounded-xl transition-all duration-200',
-                                  pageOrientation === 'portrait'
-                                    ? 'border-indigo-400 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-500/20'
-                                    : 'border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50'
-                                )}
-                              >
-                                <div className="w-4 h-5 border-2 border-current rounded" />
-                                Portrait
-                              </button>
-                              <button
-                                onClick={() => {
-                                  setPageOrientation('landscape')
-                                  setHasUnsavedChanges(true)
-                                }}
-                                className={clsx(
-                                  'flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium border rounded-xl transition-all duration-200',
-                                  pageOrientation === 'landscape'
-                                    ? 'border-indigo-400 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-500/20'
-                                    : 'border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50'
-                                )}
-                              >
-                                <div className="w-5 h-4 border-2 border-current rounded" />
-                                Landscape
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Margins */}
-                    <div>
-                      <button
-                        onClick={() => toggleSection('margins')}
-                        className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-3"
-                      >
-                        <span className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-lg bg-amber-100 flex items-center justify-center">
-                            <Move className="w-3.5 h-3.5 text-amber-600" />
-                          </div>
-                          Margins (px)
-                        </span>
-                        {expandedSections.margins ? <ChevronDown className="w-4 h-4 text-gray-400" /> : <ChevronRight className="w-4 h-4 text-gray-400" />}
-                      </button>
-
-                      {expandedSections.margins && (
-                        <div className="grid grid-cols-2 gap-3">
-                          {['top', 'right', 'bottom', 'left'].map((side) => (
-                            <div key={side}>
-                              <label className="block text-xs text-gray-500 mb-1.5 capitalize font-medium">{side}</label>
-                              <input
-                                type="number"
-                                value={pageMargins[side as keyof typeof pageMargins]}
-                                onChange={(e) => {
-                                  setPageMargins({ ...pageMargins, [side]: Number(e.target.value) })
-                                  setHasUnsavedChanges(true)
-                                }}
-                                className="w-full px-3 py-2 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 bg-white"
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Zoom */}
-                    <div>
-                      <label className="flex items-center justify-between text-sm font-semibold text-gray-900 mb-3">
-                        <span className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-lg bg-cyan-100 flex items-center justify-center">
-                            <ZoomIn className="w-3.5 h-3.5 text-cyan-600" />
-                          </div>
-                          Zoom Level
-                        </span>
-                        <span className="text-indigo-600 font-medium">{zoom}%</span>
-                      </label>
-                      <input
-                        type="range"
-                        min="50"
-                        max="200"
-                        value={zoom}
-                        onChange={(e) => setZoom(Number(e.target.value))}
-                        className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-500"
-                      />
-                    </div>
-                  </div>
-                )}
+                  <input
+                    type="range"
+                    min="50"
+                    max="200"
+                    value={zoom}
+                    onChange={(e) => setZoom(Number(e.target.value))}
+                    className="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-500"
+                  />
+                </div>
               </div>
             </div>
           )}
