@@ -1408,7 +1408,7 @@ export default function LetterBuilder() {
                   style={{
                     padding: `${(pageMargins.top + (letterhead.enabled ? letterhead.contentTopOffset : 0)) * (zoom / 100)}px ${pageMargins.right * (zoom / 100)}px ${pageMargins.bottom * (zoom / 100)}px ${pageMargins.left * (zoom / 100)}px`,
                     fontFamily: 'Arial, sans-serif',
-                    fontSize: `${editorFontSize}px`,
+                    fontSize: `${editorFontSize * (zoom / 100)}px`,
                     lineHeight: 1.75,
                     minHeight: `${pageDimensions.height * (zoom / 100)}px`,
                   }}
