@@ -225,9 +225,18 @@ export const useQueryBuilderStore = create<QueryBuilderState & QueryBuilderActio
 
     // Separate aggregated and non-aggregated columns
     const aggregatedColumns = columns.filter(c => c.aggregation !== 'none')
-    const breakoutColumns = columns.filter(c => c.aggregation === 'none')
+    const nonAggregatedColumns = columns.filter(c => c.aggregation === 'none')
 
-    // Add aggregations
+    // Build field references for non-aggregated columns
+    const buildFieldRef = (col: SelectedColumn) => {
+      const table = tables.find(t => t.id === col.canvasTableId)
+      const fieldOptions = table && table.id !== primaryTable.id
+        ? { 'join-alias': table.alias }
+        : null
+      return ['field', col.fieldId, fieldOptions]
+    }
+
+    // If there are aggregations, use aggregation + breakout (GROUP BY)
     if (aggregatedColumns.length > 0) {
       query.aggregation = aggregatedColumns.map(col => {
         const table = tables.find(t => t.id === col.canvasTableId)
@@ -241,18 +250,14 @@ export const useQueryBuilderStore = create<QueryBuilderState & QueryBuilderActio
 
         return [col.aggregation, ['field', col.fieldId, fieldOptions]]
       })
-    }
 
-    // Add breakouts (GROUP BY)
-    if (breakoutColumns.length > 0) {
-      query.breakout = breakoutColumns.map(col => {
-        const table = tables.find(t => t.id === col.canvasTableId)
-        const fieldOptions = table && table.id !== primaryTable.id
-          ? { 'join-alias': table.alias }
-          : null
-
-        return ['field', col.fieldId, fieldOptions]
-      })
+      // Non-aggregated columns become breakout (GROUP BY) when there are aggregations
+      if (nonAggregatedColumns.length > 0) {
+        query.breakout = nonAggregatedColumns.map(buildFieldRef)
+      }
+    } else if (nonAggregatedColumns.length > 0) {
+      // No aggregations - use 'fields' for simple SELECT
+      query.fields = nonAggregatedColumns.map(buildFieldRef)
     }
 
     // Add filters

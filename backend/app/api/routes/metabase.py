@@ -92,6 +92,49 @@ async def get_database_metadata(
         )
 
 
+@router.get("/databases/{database_id}/tables")
+async def get_database_tables_paginated(
+    database_id: int,
+    search: str = "",
+    offset: int = 0,
+    limit: int = 50,
+    _api_key: str = Depends(verify_api_key),
+):
+    """Get database tables with pagination and search.
+
+    Optimized for large databases with 1000+ tables.
+    Returns tables without fields - use /tables/{table_id}/fields to get fields.
+    """
+    service = get_metabase_service()
+    try:
+        result = await service.get_database_tables_paginated(
+            database_id, search=search, offset=offset, limit=limit
+        )
+        return result
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Failed to fetch tables: {str(e)}",
+        )
+
+
+@router.get("/tables/{table_id}/fields")
+async def get_table_fields(
+    table_id: int,
+    _api_key: str = Depends(verify_api_key),
+):
+    """Get fields for a specific table (lazy loading)."""
+    service = get_metabase_service()
+    try:
+        fields = await service.get_table_fields(table_id)
+        return {"fields": fields}
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Failed to fetch table fields: {str(e)}",
+        )
+
+
 @router.post("/databases", status_code=status.HTTP_201_CREATED)
 async def create_database(
     data: MetabaseDatabaseCreate,

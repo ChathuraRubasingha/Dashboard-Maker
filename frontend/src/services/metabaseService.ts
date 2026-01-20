@@ -31,6 +31,40 @@ export const metabaseService = {
     return response.data
   },
 
+  // Optimized table loading for large databases (1000+ tables)
+  async getDatabaseTablesPaginated(
+    id: number,
+    options: { search?: string; offset?: number; limit?: number } = {}
+  ): Promise<{
+    tables: Array<{
+      id: number
+      name: string
+      display_name: string
+      schema: string | null
+      description: string | null
+      db_id: number
+      field_count: number
+    }>
+    total: number
+    offset: number
+    limit: number
+    has_more: boolean
+  }> {
+    const response = await api.get(`/metabase/databases/${id}/tables`, {
+      params: {
+        search: options.search || '',
+        offset: options.offset || 0,
+        limit: options.limit || 50,
+      },
+    })
+    return response.data
+  },
+
+  async getTableFields(tableId: number): Promise<{ fields: MetabaseTable['fields'] }> {
+    const response = await api.get<{ fields: MetabaseTable['fields'] }>(`/metabase/tables/${tableId}/fields`)
+    return response.data
+  },
+
   async createDatabase(data: {
     name: string
     engine: string

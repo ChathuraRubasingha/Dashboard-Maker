@@ -90,6 +90,77 @@ class MetabaseService:
         """Get database metadata including tables and fields."""
         return await self._request("GET", f"/api/database/{database_id}/metadata")
 
+    async def get_database_tables_paginated(
+        self,
+        database_id: int,
+        search: str = "",
+        offset: int = 0,
+        limit: int = 50,
+    ) -> Dict[str, Any]:
+        """Get database tables with pagination and search for large databases.
+
+        This is more efficient than get_database_metadata for databases with many tables.
+        Fields are loaded lazily when a table is selected.
+
+        Args:
+            database_id: Database ID
+            search: Optional search query to filter tables by name
+            offset: Pagination offset
+            limit: Number of tables to return (max 100)
+
+        Returns:
+            Dict with tables list, total count, and pagination info
+        """
+        # Get full metadata (cached by Metabase)
+        metadata = await self._request("GET", f"/api/database/{database_id}/metadata")
+        all_tables = metadata.get("tables", [])
+
+        # Filter by search query
+        if search:
+            search_lower = search.lower()
+            filtered_tables = [
+                t for t in all_tables
+                if search_lower in t.get("name", "").lower()
+                or search_lower in t.get("display_name", "").lower()
+            ]
+        else:
+            filtered_tables = all_tables
+
+        # Sort by name
+        filtered_tables.sort(key=lambda t: t.get("display_name", t.get("name", "")).lower())
+
+        total = len(filtered_tables)
+
+        # Paginate
+        limit = min(limit, 100)  # Cap at 100
+        paginated_tables = filtered_tables[offset:offset + limit]
+
+        # Return tables without fields for faster loading (fields loaded on demand)
+        tables_light = []
+        for t in paginated_tables:
+            tables_light.append({
+                "id": t.get("id"),
+                "name": t.get("name"),
+                "display_name": t.get("display_name"),
+                "schema": t.get("schema"),
+                "description": t.get("description"),
+                "db_id": t.get("db_id"),
+                "field_count": len(t.get("fields", [])),
+            })
+
+        return {
+            "tables": tables_light,
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "has_more": offset + limit < total,
+        }
+
+    async def get_table_fields(self, table_id: int) -> List[Dict[str, Any]]:
+        """Get fields for a specific table (lazy loading)."""
+        metadata = await self._request("GET", f"/api/table/{table_id}/query_metadata")
+        return metadata.get("fields", [])
+
     async def create_database(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """Create a new database connection."""
         return await self._request("POST", "/api/database", data=data)

@@ -234,7 +234,7 @@ export default function QueryBuilder() {
   const handleExecuteQuery = useCallback(async () => {
     const query = buildMBQLQuery()
     if (!query) {
-      setError('Please add at least one table and select columns')
+      setError('Please add at least one table to the canvas')
       return
     }
 
