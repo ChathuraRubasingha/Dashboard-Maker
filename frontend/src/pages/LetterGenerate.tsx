@@ -798,130 +798,243 @@ export default function LetterGenerate() {
           </div>
         )}
 
-        {/* Step 2: Manual Values */}
+        {/* Step 2: Manual Values - Enhanced UX */}
         {currentStep === 'manual_values' && (
-          <div className="max-w-2xl mx-auto">
-            <div className="text-center mb-10">
-              <div className="inline-flex items-center justify-center w-14 h-14 bg-gradient-to-br from-violet-400 to-purple-500 rounded-2xl mb-4 shadow-lg shadow-violet-200">
-                <Settings2 className="w-7 h-7 text-white" />
+          <div className="max-w-4xl mx-auto">
+            {/* Header */}
+            <div className="mb-8">
+              <h2 className="text-2xl font-bold text-gray-900">Fill Manual Values</h2>
+              <p className="text-gray-500 mt-1">
+                These fields are not in your database and need to be filled manually
+              </p>
+            </div>
+
+            {manualPlaceholders.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-gray-200 p-12 text-center">
+                <div className="w-16 h-16 bg-green-50 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                  <Check className="w-8 h-8 text-green-500" />
+                </div>
+                <h3 className="text-lg font-semibold text-gray-900 mb-2">No Manual Values Required</h3>
+                <p className="text-gray-500">All placeholders in your template are mapped to database fields.</p>
               </div>
-              <h2 className="text-3xl font-bold text-gray-900 mb-2">Fill in Values</h2>
-              <p className="text-gray-500 text-lg">Enter values for manual placeholders</p>
-            </div>
-
-            <div className="bg-white rounded-3xl shadow-xl shadow-gray-100 border border-gray-100 overflow-hidden">
-              {globalPlaceholders.length > 0 && (
-                <div className="p-6 border-b border-gray-100">
-                  <h3 className="text-sm font-semibold text-gray-700 mb-4 flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-violet-500" />
-                    Global Values
-                    <span className="text-xs font-normal text-gray-400 ml-1">
-                      (same for all letters)
-                    </span>
-                  </h3>
-                  <div className="space-y-3">
-                    {globalValues.map((gv, index) => (
-                      <div key={gv.placeholder_name} className="flex items-center gap-4">
-                        <div className="px-3 py-2 bg-violet-100 text-violet-700 rounded-lg text-sm font-mono flex-shrink-0">
-                          @{'{'}
-                          {gv.placeholder_name}
-                          {'}'}
+            ) : (
+              <div className="space-y-6">
+                {/* Global Values Section */}
+                {globalPlaceholders.length > 0 && (
+                  <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+                    <div className="px-5 py-4 border-b border-gray-100 bg-gray-50/50">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 bg-violet-100 rounded-lg flex items-center justify-center">
+                          <Sparkles className="w-4 h-4 text-violet-600" />
                         </div>
-                        <input
-                          type="text"
-                          value={gv.value}
-                          onChange={(e) => {
-                            const newValues = [...globalValues]
-                            newValues[index] = { ...gv, value: e.target.value }
-                            setGlobalValues(newValues)
-                          }}
-                          placeholder={`Enter value...`}
-                          className="flex-1 px-4 py-3 bg-gray-50 border-0 rounded-xl focus:ring-2 focus:ring-violet-500 transition-all"
-                        />
+                        <div>
+                          <h3 className="text-sm font-semibold text-gray-900">Global Values</h3>
+                          <p className="text-xs text-gray-500">Same value for all {selectedRecords.length} recipient{selectedRecords.length > 1 ? 's' : ''}</p>
+                        </div>
                       </div>
-                    ))}
+                    </div>
+                    <div className="p-5 space-y-4">
+                      {globalValues.map((gv, index) => (
+                        <div key={gv.placeholder_name} className="flex items-start gap-4">
+                          <div className="w-40 flex-shrink-0">
+                            <label className="block text-sm font-medium text-gray-700 mb-1">
+                              {gv.placeholder_name.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
+                            </label>
+                            <span className="text-xs text-gray-400 font-mono">@{'{' + gv.placeholder_name + '}'}</span>
+                          </div>
+                          <input
+                            type="text"
+                            value={gv.value}
+                            onChange={(e) => {
+                              const newValues = [...globalValues]
+                              newValues[index] = { ...gv, value: e.target.value }
+                              setGlobalValues(newValues)
+                            }}
+                            placeholder={`Enter ${gv.placeholder_name.replace(/_/g, ' ')}...`}
+                            className="flex-1 px-4 py-2.5 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-violet-500 focus:border-transparent transition-all"
+                          />
+                          {gv.value && (
+                            <div className="w-6 h-6 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0 mt-2">
+                              <Check className="w-3.5 h-3.5 text-green-600" />
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
-              {perEmployeePlaceholders.length > 0 && selectedRecords.length > 1 && (
-                <div className="p-6">
-                  <h3 className="text-sm font-semibold text-gray-700 mb-4 flex items-center gap-2">
-                    <Users className="w-4 h-4 text-indigo-500" />
-                    Per-Record Values
-                  </h3>
-                  <div className="overflow-x-auto rounded-xl border border-gray-200">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="bg-gray-50">
-                          <th className="px-4 py-3 text-left font-semibold text-gray-600">
-                            Record ID
-                          </th>
-                          {perEmployeePlaceholders.map((p) => (
-                            <th key={p.name} className="px-4 py-3 text-left font-semibold text-gray-600">
-                              @{'{'}
-                              {p.name}
-                              {'}'}
+                {/* Per-Employee Values Section */}
+                {perEmployeePlaceholders.length > 0 && (
+                  <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+                    <div className="px-5 py-4 border-b border-gray-100 bg-gray-50/50">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <div className="w-8 h-8 bg-indigo-100 rounded-lg flex items-center justify-center">
+                            <Users className="w-4 h-4 text-indigo-600" />
+                          </div>
+                          <div>
+                            <h3 className="text-sm font-semibold text-gray-900">Per-Recipient Values</h3>
+                            <p className="text-xs text-gray-500">Different value for each recipient</p>
+                          </div>
+                        </div>
+                        {/* Completion Progress */}
+                        <div className="flex items-center gap-3">
+                          {(() => {
+                            const filledCount = perEmployeeValues.filter(pev =>
+                              pev.values.every(v => v.value.trim() !== '')
+                            ).length
+                            const totalCount = perEmployeeValues.length
+                            const allFilled = filledCount === totalCount
+                            return (
+                              <>
+                                <span className={clsx(
+                                  'text-xs font-medium',
+                                  allFilled ? 'text-green-600' : 'text-amber-600'
+                                )}>
+                                  {filledCount}/{totalCount} complete
+                                </span>
+                                {perEmployeeValues.length > 1 && perEmployeeValues[0]?.values.some(v => v.value) && (
+                                  <button
+                                    onClick={() => {
+                                      // Copy first row values to all rows
+                                      const firstRowValues = perEmployeeValues[0].values
+                                      setPerEmployeeValues(perEmployeeValues.map(pev => ({
+                                        ...pev,
+                                        values: pev.values.map((v, i) => ({
+                                          ...v,
+                                          value: firstRowValues[i]?.value || v.value
+                                        }))
+                                      })))
+                                    }}
+                                    className="px-3 py-1.5 text-xs font-medium text-indigo-600 bg-indigo-50 rounded-lg hover:bg-indigo-100 transition-colors"
+                                  >
+                                    Copy first to all
+                                  </button>
+                                )}
+                              </>
+                            )
+                          })()}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Table for per-employee values */}
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="bg-gray-50/50 border-b border-gray-100">
+                            <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide w-48">
+                              Recipient
                             </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {perEmployeeValues.map((pev, empIndex) => (
-                          <tr key={pev.employee_id} className="border-t border-gray-100">
-                            <td className="px-4 py-3 font-mono text-gray-900 bg-gray-50">
-                              {pev.employee_id}
-                            </td>
-                            {pev.values.map((v, valIndex) => (
-                              <td key={v.placeholder_name} className="px-4 py-3">
-                                <input
-                                  type="text"
-                                  value={v.value}
-                                  onChange={(e) => {
-                                    const newPerEmpValues = [...perEmployeeValues]
-                                    newPerEmpValues[empIndex].values[valIndex] = {
-                                      ...v,
-                                      value: e.target.value,
-                                    }
-                                    setPerEmployeeValues(newPerEmpValues)
-                                  }}
-                                  className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-violet-500"
-                                />
-                              </td>
+                            {perEmployeePlaceholders.map((p) => (
+                              <th key={p.name} className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                                {p.name.replace(/_/g, ' ')}
+                              </th>
                             ))}
+                            <th className="px-4 py-3 w-12"></th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
+                        </thead>
+                        <tbody>
+                          {perEmployeeValues.map((pev, empIndex) => {
+                            const record = selectedRecords.find(r => r.id === pev.employee_id)
+                            const isComplete = pev.values.every(v => v.value.trim() !== '')
+                            return (
+                              <tr
+                                key={pev.employee_id}
+                                className={clsx(
+                                  'border-b border-gray-50 transition-colors',
+                                  isComplete ? 'bg-green-50/30' : 'hover:bg-gray-50/50'
+                                )}
+                              >
+                                <td className="px-4 py-3">
+                                  <div className="flex items-center gap-2">
+                                    <div className={clsx(
+                                      'w-2 h-2 rounded-full flex-shrink-0',
+                                      isComplete ? 'bg-green-500' : 'bg-amber-400'
+                                    )} />
+                                    <span className="font-medium text-gray-900 truncate max-w-[160px]">
+                                      {record?.label || pev.employee_id}
+                                    </span>
+                                  </div>
+                                </td>
+                                {pev.values.map((v, valIndex) => (
+                                  <td key={v.placeholder_name} className="px-4 py-2">
+                                    <input
+                                      type="text"
+                                      value={v.value}
+                                      onChange={(e) => {
+                                        const newPerEmpValues = [...perEmployeeValues]
+                                        newPerEmpValues[empIndex].values[valIndex] = {
+                                          ...v,
+                                          value: e.target.value,
+                                        }
+                                        setPerEmployeeValues(newPerEmpValues)
+                                      }}
+                                      placeholder={`Enter value...`}
+                                      className={clsx(
+                                        'w-full px-3 py-2 border rounded-lg text-sm transition-all',
+                                        v.value
+                                          ? 'border-green-200 bg-white focus:ring-2 focus:ring-green-500 focus:border-transparent'
+                                          : 'border-gray-200 bg-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent'
+                                      )}
+                                    />
+                                  </td>
+                                ))}
+                                <td className="px-4 py-3">
+                                  {isComplete && (
+                                    <div className="w-5 h-5 bg-green-100 rounded-full flex items-center justify-center">
+                                      <Check className="w-3 h-3 text-green-600" />
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
 
-              {manualPlaceholders.length === 0 && (
-                <div className="p-12 text-center">
-                  <div className="w-16 h-16 bg-gray-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
-                    <Check className="w-8 h-8 text-gray-400" />
+                    {/* Warning for incomplete entries */}
+                    {(() => {
+                      const incompleteCount = perEmployeeValues.filter(pev =>
+                        pev.values.some(v => v.value.trim() === '')
+                      ).length
+                      if (incompleteCount > 0) {
+                        return (
+                          <div className="px-5 py-3 bg-amber-50 border-t border-amber-100 flex items-center gap-2">
+                            <AlertCircle className="w-4 h-4 text-amber-500 flex-shrink-0" />
+                            <span className="text-sm text-amber-700">
+                              {incompleteCount} recipient{incompleteCount > 1 ? 's have' : ' has'} incomplete values
+                            </span>
+                          </div>
+                        )
+                      }
+                      return null
+                    })()}
                   </div>
-                  <p className="text-gray-500">No manual values required</p>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
 
             {/* Navigation */}
             <div className="mt-8 flex items-center justify-between">
               <button
                 onClick={prevStep}
-                className="flex items-center gap-2 px-6 py-3 text-gray-600 font-semibold rounded-xl hover:bg-white hover:shadow-lg transition-all"
+                className="flex items-center gap-2 px-4 py-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-all"
               >
-                <ArrowLeft className="w-5 h-5" />
+                <ArrowLeft className="w-4 h-4" />
                 Back
               </button>
               <button
                 onClick={nextStep}
-                className="flex items-center gap-3 px-8 py-4 bg-gradient-to-r from-violet-500 to-purple-500 text-white font-semibold rounded-2xl shadow-xl shadow-violet-200 hover:shadow-2xl hover:scale-[1.02] transition-all duration-300"
+                className={clsx(
+                  'flex items-center gap-2 px-6 py-3 font-semibold rounded-xl transition-all',
+                  'bg-gray-900 text-white hover:bg-gray-800 shadow-lg'
+                )}
               >
                 Continue to Preview
-                <ChevronRight className="w-5 h-5" />
+                <ChevronRight className="w-4 h-4" />
               </button>
             </div>
           </div>
