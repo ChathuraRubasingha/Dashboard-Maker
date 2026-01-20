@@ -26,16 +26,11 @@ import {
   Database,
   Send,
   Loader2,
-  ChevronDown,
-  ChevronRight,
   Search,
   Hash,
   Calendar,
   ToggleLeft,
-  Columns,
   Palette,
-  FileType,
-  Move,
   AlignLeft,
   AlignCenter,
   AlignRight,
@@ -51,20 +46,15 @@ import {
   List,
   Plus,
   FileDown,
-  Image as ImageIcon,
   Upload,
   Trash2,
-  Layout,
   Sparkles,
   Check,
   BarChart3,
-  Grip,
   Settings2,
   Users,
   Globe,
   Pencil,
-  FileQuestion,
-  AlignVerticalJustifyStart,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { letterService } from '../services/letterService'
@@ -284,10 +274,12 @@ export default function LetterBuilder() {
       }
 
       if (template.header_footer) {
+        // Support both new (backgroundImage) and old (headerImage) field names
         const bgImage = template.header_footer.backgroundImage || template.header_footer.headerImage || null
+        console.log('Loading letterhead from template:', bgImage ? `${bgImage.substring(0, 50)}...` : 'null')
         setLetterhead({
           backgroundImage: bgImage,
-          enabled: template.header_footer.enabled ?? (template.header_footer.headerEnabled || false),
+          enabled: template.header_footer.enabled ?? template.header_footer.headerEnabled ?? !!bgImage,
           opacity: template.header_footer.opacity ?? 100,
           contentTopOffset: template.header_footer.contentTopOffset ?? 0,
         })
@@ -1625,7 +1617,11 @@ export default function LetterBuilder() {
                         <img
                           src={letterhead.backgroundImage}
                           alt="Letterhead"
-                          className="w-full h-20 object-cover rounded-lg border border-gray-200"
+                          className="w-full h-24 object-contain rounded-lg border border-gray-200 bg-gray-50"
+                          onError={(e) => {
+                            console.error('Failed to load letterhead image:', letterhead.backgroundImage?.substring(0, 100))
+                            e.currentTarget.style.display = 'none'
+                          }}
                         />
                         <button
                           onClick={removeLetterhead}
