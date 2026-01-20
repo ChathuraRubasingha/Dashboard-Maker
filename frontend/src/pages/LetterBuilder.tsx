@@ -62,6 +62,11 @@ import {
   BarChart3,
   Grip,
   Settings2,
+  Users,
+  Globe,
+  Pencil,
+  FileQuestion,
+  AlignVerticalJustifyStart,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { letterService } from '../services/letterService'
@@ -202,6 +207,14 @@ export default function LetterBuilder() {
 
   // Drag state
   const [draggedColumn, setDraggedColumn] = useState<TableColumn | null>(null)
+
+  // Manual placeholder modal state
+  const [showAddManualModal, setShowAddManualModal] = useState(false)
+  const [newManualPlaceholder, setNewManualPlaceholder] = useState({
+    name: '',
+    scope: 'global' as 'global' | 'per_employee',
+    inputType: 'text' as 'text' | 'date' | 'textarea',
+  })
 
   const documentRef = useRef<HTMLDivElement>(null)
 
@@ -1484,71 +1497,172 @@ export default function LetterBuilder() {
                       </div>
                     )}
 
-                    {/* Used Placeholders */}
-                    {placeholders.length > 0 && (
-                      <div>
-                        <button
-                          onClick={() => toggleSection('placeholders')}
-                          className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-3"
-                        >
-                          <span className="flex items-center gap-2">
-                            <div className="w-6 h-6 rounded-lg bg-pink-100 flex items-center justify-center">
-                              <Type className="w-3.5 h-3.5 text-pink-600" />
-                            </div>
-                            Used Placeholders
+                    {/* Placeholders Section - Always visible */}
+                    <div>
+                      <button
+                        onClick={() => toggleSection('placeholders')}
+                        className="flex items-center justify-between w-full text-sm font-semibold text-gray-900 mb-3"
+                      >
+                        <span className="flex items-center gap-2">
+                          <div className="w-6 h-6 rounded-lg bg-pink-100 flex items-center justify-center">
+                            <Type className="w-3.5 h-3.5 text-pink-600" />
+                          </div>
+                          Placeholders
+                          {placeholders.length > 0 && (
                             <span className="text-xs font-normal px-2 py-0.5 bg-pink-100 text-pink-600 rounded-full">
                               {placeholders.length}
                             </span>
-                          </span>
-                          {expandedSections.placeholders ? <ChevronDown className="w-4 h-4 text-gray-400" /> : <ChevronRight className="w-4 h-4 text-gray-400" />}
-                        </button>
+                          )}
+                        </span>
+                        {expandedSections.placeholders ? <ChevronDown className="w-4 h-4 text-gray-400" /> : <ChevronRight className="w-4 h-4 text-gray-400" />}
+                      </button>
 
-                        {expandedSections.placeholders && (
-                          <div className="space-y-2">
-                            {placeholders.map((placeholder) => (
-                              <div key={placeholder.name} className="p-3 bg-gradient-to-r from-gray-50 to-slate-50 rounded-xl border border-gray-200/80">
-                                <div className="flex items-center justify-between mb-2">
-                                  <code className="text-xs font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md">
-                                    @{'{' + placeholder.name + '}'}
-                                  </code>
-                                  <button
-                                    onClick={() => removePlaceholder(placeholder.name)}
-                                    className="p-1 hover:bg-red-100 rounded-lg transition-colors group"
-                                  >
-                                    <X className="w-3.5 h-3.5 text-gray-400 group-hover:text-red-500" />
-                                  </button>
-                                </div>
-                                <div className="flex gap-2">
-                                  <select
-                                    value={placeholder.type}
-                                    onChange={(e) => updatePlaceholder(placeholder.name, {
-                                      type: e.target.value as 'database' | 'manual',
-                                      scope: e.target.value === 'manual' ? 'global' : undefined,
-                                    })}
-                                    className="flex-1 px-2 py-1.5 text-xs border border-gray-200 rounded-lg bg-white"
-                                  >
-                                    <option value="database">Database</option>
-                                    <option value="manual">Manual</option>
-                                  </select>
-                                  {placeholder.type === 'manual' && (
-                                    <select
-                                      value={placeholder.scope || 'global'}
-                                      onChange={(e) => updatePlaceholder(placeholder.name, {
-                                        scope: e.target.value as 'global' | 'per_employee',
-                                      })}
-                                      className="flex-1 px-2 py-1.5 text-xs border border-gray-200 rounded-lg bg-white"
-                                    >
-                                      <option value="global">Global</option>
-                                      <option value="per_employee">Per Row</option>
-                                    </select>
-                                  )}
-                                </div>
+                      {expandedSections.placeholders && (
+                        <div className="space-y-3">
+                          {/* Add Manual Placeholder Button */}
+                          <button
+                            onClick={() => setShowAddManualModal(true)}
+                            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 border-2 border-dashed border-gray-300 rounded-xl text-sm font-medium text-gray-600 hover:border-violet-400 hover:text-violet-600 hover:bg-violet-50/50 transition-all group"
+                          >
+                            <Plus className="w-4 h-4 group-hover:scale-110 transition-transform" />
+                            Add Manual Field
+                          </button>
+
+                          {/* Placeholder Stats */}
+                          {placeholders.length > 0 && (
+                            <div className="flex gap-2 text-xs">
+                              <div className="flex items-center gap-1.5 px-2 py-1 bg-emerald-50 text-emerald-700 rounded-lg">
+                                <Database className="w-3 h-3" />
+                                <span>{placeholders.filter(p => p.type === 'database').length} DB</span>
                               </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
+                              <div className="flex items-center gap-1.5 px-2 py-1 bg-violet-50 text-violet-700 rounded-lg">
+                                <Pencil className="w-3 h-3" />
+                                <span>{placeholders.filter(p => p.type === 'manual').length} Manual</span>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Placeholder List */}
+                          {placeholders.length === 0 ? (
+                            <div className="text-center py-6 text-gray-400">
+                              <FileQuestion className="w-8 h-8 mx-auto mb-2 opacity-50" />
+                              <p className="text-xs">No placeholders yet</p>
+                              <p className="text-xs mt-1">Type @{'{name}'} in editor or add manual field</p>
+                            </div>
+                          ) : (
+                            <div className="space-y-2">
+                              {placeholders.map((placeholder) => {
+                                const isDatabase = placeholder.type === 'database'
+                                const isGlobal = placeholder.scope === 'global' || !placeholder.scope
+                                return (
+                                  <div
+                                    key={placeholder.name}
+                                    className={clsx(
+                                      'p-3 rounded-xl border transition-all',
+                                      isDatabase
+                                        ? 'bg-gradient-to-r from-emerald-50/80 to-green-50/50 border-emerald-200/80'
+                                        : 'bg-gradient-to-r from-violet-50/80 to-purple-50/50 border-violet-200/80'
+                                    )}
+                                  >
+                                    {/* Header Row */}
+                                    <div className="flex items-center justify-between mb-2">
+                                      <div className="flex items-center gap-2">
+                                        <div className={clsx(
+                                          'w-5 h-5 rounded-md flex items-center justify-center',
+                                          isDatabase ? 'bg-emerald-100' : 'bg-violet-100'
+                                        )}>
+                                          {isDatabase ? (
+                                            <Database className="w-3 h-3 text-emerald-600" />
+                                          ) : (
+                                            <Pencil className="w-3 h-3 text-violet-600" />
+                                          )}
+                                        </div>
+                                        <code className={clsx(
+                                          'text-xs font-semibold px-2 py-0.5 rounded-md',
+                                          isDatabase ? 'text-emerald-700 bg-emerald-100' : 'text-violet-700 bg-violet-100'
+                                        )}>
+                                          @{'{' + placeholder.name + '}'}
+                                        </code>
+                                      </div>
+                                      <button
+                                        onClick={() => removePlaceholder(placeholder.name)}
+                                        className="p-1 hover:bg-red-100 rounded-lg transition-colors group"
+                                      >
+                                        <X className="w-3.5 h-3.5 text-gray-400 group-hover:text-red-500" />
+                                      </button>
+                                    </div>
+
+                                    {/* Type Toggle */}
+                                    <div className="flex items-center gap-2 mb-2">
+                                      <button
+                                        onClick={() => updatePlaceholder(placeholder.name, {
+                                          type: 'database',
+                                          scope: undefined,
+                                        })}
+                                        className={clsx(
+                                          'flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-all',
+                                          isDatabase
+                                            ? 'bg-emerald-500 text-white shadow-sm'
+                                            : 'bg-white/80 text-gray-600 hover:bg-emerald-50 border border-gray-200'
+                                        )}
+                                      >
+                                        <Database className="w-3 h-3" />
+                                        Database
+                                      </button>
+                                      <button
+                                        onClick={() => updatePlaceholder(placeholder.name, {
+                                          type: 'manual',
+                                          scope: 'global',
+                                        })}
+                                        className={clsx(
+                                          'flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-all',
+                                          !isDatabase
+                                            ? 'bg-violet-500 text-white shadow-sm'
+                                            : 'bg-white/80 text-gray-600 hover:bg-violet-50 border border-gray-200'
+                                        )}
+                                      >
+                                        <Pencil className="w-3 h-3" />
+                                        Manual
+                                      </button>
+                                    </div>
+
+                                    {/* Scope Selection for Manual */}
+                                    {!isDatabase && (
+                                      <div className="flex items-center gap-2">
+                                        <button
+                                          onClick={() => updatePlaceholder(placeholder.name, { scope: 'global' })}
+                                          className={clsx(
+                                            'flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-all',
+                                            isGlobal
+                                              ? 'bg-amber-100 text-amber-700 border border-amber-200'
+                                              : 'bg-white/80 text-gray-500 hover:bg-amber-50 border border-gray-200'
+                                          )}
+                                        >
+                                          <Globe className="w-3 h-3" />
+                                          Same for All
+                                        </button>
+                                        <button
+                                          onClick={() => updatePlaceholder(placeholder.name, { scope: 'per_employee' })}
+                                          className={clsx(
+                                            'flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-all',
+                                            !isGlobal
+                                              ? 'bg-indigo-100 text-indigo-700 border border-indigo-200'
+                                              : 'bg-white/80 text-gray-500 hover:bg-indigo-50 border border-gray-200'
+                                          )}
+                                        >
+                                          <Users className="w-3 h-3" />
+                                          Per Recipient
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -1863,6 +1977,201 @@ export default function LetterBuilder() {
             documentRef={documentRef}
             onClose={() => setShowShareModal(false)}
           />
+        )}
+
+        {/* Add Manual Placeholder Modal */}
+        {showAddManualModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
+              {/* Header */}
+              <div className="px-6 py-4 border-b border-gray-100 bg-gradient-to-r from-violet-50 to-purple-50">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 bg-violet-100 rounded-xl flex items-center justify-center">
+                      <Pencil className="w-5 h-5 text-violet-600" />
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-semibold text-gray-900">Add Manual Field</h3>
+                      <p className="text-xs text-gray-500">Create a field you'll fill during generation</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setShowAddManualModal(false)
+                      setNewManualPlaceholder({ name: '', scope: 'global', inputType: 'text' })
+                    }}
+                    className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+                  >
+                    <X className="w-5 h-5 text-gray-400" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Body */}
+              <div className="p-6 space-y-5">
+                {/* Field Name */}
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Field Name <span className="text-red-400">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={newManualPlaceholder.name}
+                    onChange={(e) => setNewManualPlaceholder({
+                      ...newManualPlaceholder,
+                      name: e.target.value.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '')
+                    })}
+                    placeholder="e.g., custom_note, issue_date"
+                    className="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-violet-500 focus:border-transparent transition-all"
+                    autoFocus
+                  />
+                  {newManualPlaceholder.name && (
+                    <p className="mt-2 text-xs text-gray-500">
+                      Will appear as: <code className="px-1.5 py-0.5 bg-violet-100 text-violet-700 rounded font-mono">@{'{' + newManualPlaceholder.name + '}'}</code>
+                    </p>
+                  )}
+                </div>
+
+                {/* Scope Selection */}
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    When do you fill this value?
+                  </label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <button
+                      onClick={() => setNewManualPlaceholder({ ...newManualPlaceholder, scope: 'global' })}
+                      className={clsx(
+                        'flex flex-col items-center gap-2 p-4 rounded-xl border-2 transition-all',
+                        newManualPlaceholder.scope === 'global'
+                          ? 'border-amber-400 bg-amber-50'
+                          : 'border-gray-200 hover:border-amber-300 hover:bg-amber-50/50'
+                      )}
+                    >
+                      <div className={clsx(
+                        'w-10 h-10 rounded-lg flex items-center justify-center',
+                        newManualPlaceholder.scope === 'global' ? 'bg-amber-100' : 'bg-gray-100'
+                      )}>
+                        <Globe className={clsx(
+                          'w-5 h-5',
+                          newManualPlaceholder.scope === 'global' ? 'text-amber-600' : 'text-gray-400'
+                        )} />
+                      </div>
+                      <div className="text-center">
+                        <span className={clsx(
+                          'text-sm font-semibold block',
+                          newManualPlaceholder.scope === 'global' ? 'text-amber-700' : 'text-gray-700'
+                        )}>Same for All</span>
+                        <span className="text-xs text-gray-500">Enter once, applies to all letters</span>
+                      </div>
+                    </button>
+                    <button
+                      onClick={() => setNewManualPlaceholder({ ...newManualPlaceholder, scope: 'per_employee' })}
+                      className={clsx(
+                        'flex flex-col items-center gap-2 p-4 rounded-xl border-2 transition-all',
+                        newManualPlaceholder.scope === 'per_employee'
+                          ? 'border-indigo-400 bg-indigo-50'
+                          : 'border-gray-200 hover:border-indigo-300 hover:bg-indigo-50/50'
+                      )}
+                    >
+                      <div className={clsx(
+                        'w-10 h-10 rounded-lg flex items-center justify-center',
+                        newManualPlaceholder.scope === 'per_employee' ? 'bg-indigo-100' : 'bg-gray-100'
+                      )}>
+                        <Users className={clsx(
+                          'w-5 h-5',
+                          newManualPlaceholder.scope === 'per_employee' ? 'text-indigo-600' : 'text-gray-400'
+                        )} />
+                      </div>
+                      <div className="text-center">
+                        <span className={clsx(
+                          'text-sm font-semibold block',
+                          newManualPlaceholder.scope === 'per_employee' ? 'text-indigo-700' : 'text-gray-700'
+                        )}>Per Recipient</span>
+                        <span className="text-xs text-gray-500">Different value for each letter</span>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Input Type (optional hint) */}
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Input Type <span className="text-gray-400 font-normal">(hint for generation)</span>
+                  </label>
+                  <div className="flex gap-2">
+                    {[
+                      { value: 'text', label: 'Text', icon: Type },
+                      { value: 'date', label: 'Date', icon: Calendar },
+                      { value: 'textarea', label: 'Long Text', icon: AlignVerticalJustifyStart },
+                    ].map(({ value, label, icon: Icon }) => (
+                      <button
+                        key={value}
+                        onClick={() => setNewManualPlaceholder({ ...newManualPlaceholder, inputType: value as any })}
+                        className={clsx(
+                          'flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-sm font-medium transition-all',
+                          newManualPlaceholder.inputType === value
+                            ? 'bg-gray-900 text-white'
+                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                        )}
+                      >
+                        <Icon className="w-4 h-4" />
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Footer */}
+              <div className="px-6 py-4 border-t border-gray-100 bg-gray-50 flex items-center justify-end gap-3">
+                <button
+                  onClick={() => {
+                    setShowAddManualModal(false)
+                    setNewManualPlaceholder({ name: '', scope: 'global', inputType: 'text' })
+                  }}
+                  className="px-4 py-2 text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    if (!newManualPlaceholder.name.trim()) return
+                    // Check if placeholder already exists
+                    if (placeholders.find(p => p.name === newManualPlaceholder.name)) {
+                      alert('A placeholder with this name already exists')
+                      return
+                    }
+                    // Add placeholder
+                    setPlaceholders([
+                      ...placeholders,
+                      {
+                        name: newManualPlaceholder.name,
+                        type: 'manual',
+                        scope: newManualPlaceholder.scope,
+                        inputType: newManualPlaceholder.inputType,
+                      }
+                    ])
+                    // Insert into editor
+                    insertPlaceholderInternal(newManualPlaceholder.name, true)
+                    // Reset and close
+                    setNewManualPlaceholder({ name: '', scope: 'global', inputType: 'text' })
+                    setShowAddManualModal(false)
+                    setHasUnsavedChanges(true)
+                  }}
+                  disabled={!newManualPlaceholder.name.trim()}
+                  className={clsx(
+                    'px-5 py-2 text-sm font-semibold rounded-lg transition-all flex items-center gap-2',
+                    newManualPlaceholder.name.trim()
+                      ? 'bg-violet-600 text-white hover:bg-violet-700 shadow-lg shadow-violet-200'
+                      : 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                  )}
+                >
+                  <Plus className="w-4 h-4" />
+                  Add & Insert
+                </button>
+              </div>
+            </div>
+          </div>
         )}
 
         {/* Drag Overlay */}

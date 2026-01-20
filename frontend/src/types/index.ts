@@ -830,12 +830,14 @@ export interface ExcelReportUpdate {
 
 export type LetterPlaceholderType = 'database' | 'manual'
 export type LetterPlaceholderScope = 'global' | 'per_employee'
+export type LetterPlaceholderInputType = 'text' | 'date' | 'textarea'
 
 export interface LetterPlaceholder {
   name: string
   type: LetterPlaceholderType
   column?: string  // For database type: actual column name
   scope?: LetterPlaceholderScope  // For manual type: global or per_employee
+  inputType?: LetterPlaceholderInputType  // Hint for what input to show during generation
 }
 
 export interface LetterTextStyle {

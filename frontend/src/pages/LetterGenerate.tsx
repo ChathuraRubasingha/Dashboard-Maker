@@ -834,32 +834,63 @@ export default function LetterGenerate() {
                       </div>
                     </div>
                     <div className="p-5 space-y-4">
-                      {globalValues.map((gv, index) => (
-                        <div key={gv.placeholder_name} className="flex items-start gap-4">
-                          <div className="w-40 flex-shrink-0">
-                            <label className="block text-sm font-medium text-gray-700 mb-1">
-                              {gv.placeholder_name.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
-                            </label>
-                            <span className="text-xs text-gray-400 font-mono">@{'{' + gv.placeholder_name + '}'}</span>
-                          </div>
-                          <input
-                            type="text"
-                            value={gv.value}
-                            onChange={(e) => {
-                              const newValues = [...globalValues]
-                              newValues[index] = { ...gv, value: e.target.value }
-                              setGlobalValues(newValues)
-                            }}
-                            placeholder={`Enter ${gv.placeholder_name.replace(/_/g, ' ')}...`}
-                            className="flex-1 px-4 py-2.5 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-violet-500 focus:border-transparent transition-all"
-                          />
-                          {gv.value && (
-                            <div className="w-6 h-6 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0 mt-2">
-                              <Check className="w-3.5 h-3.5 text-green-600" />
+                      {globalValues.map((gv, index) => {
+                        const placeholder = globalPlaceholders.find(p => p.name === gv.placeholder_name)
+                        const inputType = placeholder?.inputType || 'text'
+                        return (
+                          <div key={gv.placeholder_name} className="flex items-start gap-4">
+                            <div className="w-40 flex-shrink-0">
+                              <label className="block text-sm font-medium text-gray-700 mb-1">
+                                {gv.placeholder_name.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
+                              </label>
+                              <span className="text-xs text-gray-400 font-mono">@{'{' + gv.placeholder_name + '}'}</span>
                             </div>
-                          )}
-                        </div>
-                      ))}
+                            <div className="flex-1">
+                              {inputType === 'textarea' ? (
+                                <textarea
+                                  value={gv.value}
+                                  onChange={(e) => {
+                                    const newValues = [...globalValues]
+                                    newValues[index] = { ...gv, value: e.target.value }
+                                    setGlobalValues(newValues)
+                                  }}
+                                  placeholder={`Enter ${gv.placeholder_name.replace(/_/g, ' ')}...`}
+                                  rows={3}
+                                  className="w-full px-4 py-2.5 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-violet-500 focus:border-transparent transition-all resize-none"
+                                />
+                              ) : inputType === 'date' ? (
+                                <input
+                                  type="date"
+                                  value={gv.value}
+                                  onChange={(e) => {
+                                    const newValues = [...globalValues]
+                                    newValues[index] = { ...gv, value: e.target.value }
+                                    setGlobalValues(newValues)
+                                  }}
+                                  className="w-full px-4 py-2.5 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-violet-500 focus:border-transparent transition-all"
+                                />
+                              ) : (
+                                <input
+                                  type="text"
+                                  value={gv.value}
+                                  onChange={(e) => {
+                                    const newValues = [...globalValues]
+                                    newValues[index] = { ...gv, value: e.target.value }
+                                    setGlobalValues(newValues)
+                                  }}
+                                  placeholder={`Enter ${gv.placeholder_name.replace(/_/g, ' ')}...`}
+                                  className="w-full px-4 py-2.5 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-violet-500 focus:border-transparent transition-all"
+                                />
+                              )}
+                            </div>
+                            {gv.value && (
+                              <div className="w-6 h-6 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0 mt-2">
+                                <Check className="w-3.5 h-3.5 text-green-600" />
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
                     </div>
                   </div>
                 )}
@@ -958,29 +989,65 @@ export default function LetterGenerate() {
                                     </span>
                                   </div>
                                 </td>
-                                {pev.values.map((v, valIndex) => (
-                                  <td key={v.placeholder_name} className="px-4 py-2">
-                                    <input
-                                      type="text"
-                                      value={v.value}
-                                      onChange={(e) => {
-                                        const newPerEmpValues = [...perEmployeeValues]
-                                        newPerEmpValues[empIndex].values[valIndex] = {
-                                          ...v,
-                                          value: e.target.value,
-                                        }
-                                        setPerEmployeeValues(newPerEmpValues)
-                                      }}
-                                      placeholder={`Enter value...`}
-                                      className={clsx(
-                                        'w-full px-3 py-2 border rounded-lg text-sm transition-all',
-                                        v.value
-                                          ? 'border-green-200 bg-white focus:ring-2 focus:ring-green-500 focus:border-transparent'
-                                          : 'border-gray-200 bg-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent'
+                                {pev.values.map((v, valIndex) => {
+                                  const placeholder = perEmployeePlaceholders.find(p => p.name === v.placeholder_name)
+                                  const inputType = placeholder?.inputType || 'text'
+                                  const inputClassName = clsx(
+                                    'w-full px-3 py-2 border rounded-lg text-sm transition-all',
+                                    v.value
+                                      ? 'border-green-200 bg-white focus:ring-2 focus:ring-green-500 focus:border-transparent'
+                                      : 'border-gray-200 bg-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent'
+                                  )
+                                  return (
+                                    <td key={v.placeholder_name} className="px-4 py-2">
+                                      {inputType === 'textarea' ? (
+                                        <textarea
+                                          value={v.value}
+                                          onChange={(e) => {
+                                            const newPerEmpValues = [...perEmployeeValues]
+                                            newPerEmpValues[empIndex].values[valIndex] = {
+                                              ...v,
+                                              value: e.target.value,
+                                            }
+                                            setPerEmployeeValues(newPerEmpValues)
+                                          }}
+                                          placeholder={`Enter value...`}
+                                          rows={2}
+                                          className={clsx(inputClassName, 'resize-none')}
+                                        />
+                                      ) : inputType === 'date' ? (
+                                        <input
+                                          type="date"
+                                          value={v.value}
+                                          onChange={(e) => {
+                                            const newPerEmpValues = [...perEmployeeValues]
+                                            newPerEmpValues[empIndex].values[valIndex] = {
+                                              ...v,
+                                              value: e.target.value,
+                                            }
+                                            setPerEmployeeValues(newPerEmpValues)
+                                          }}
+                                          className={inputClassName}
+                                        />
+                                      ) : (
+                                        <input
+                                          type="text"
+                                          value={v.value}
+                                          onChange={(e) => {
+                                            const newPerEmpValues = [...perEmployeeValues]
+                                            newPerEmpValues[empIndex].values[valIndex] = {
+                                              ...v,
+                                              value: e.target.value,
+                                            }
+                                            setPerEmployeeValues(newPerEmpValues)
+                                          }}
+                                          placeholder={`Enter value...`}
+                                          className={inputClassName}
+                                        />
                                       )}
-                                    />
-                                  </td>
-                                ))}
+                                    </td>
+                                  )
+                                })}
                                 <td className="px-4 py-3">
                                   {isComplete && (
                                     <div className="w-5 h-5 bg-green-100 rounded-full flex items-center justify-center">
