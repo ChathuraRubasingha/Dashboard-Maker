@@ -10,6 +10,7 @@ from sqlalchemy import select, update, delete
 from sqlalchemy.orm import selectinload
 
 from app.models.letter_template import LetterTemplate
+from app.models.letterhead import Letterhead
 from app.schemas.letter_template import (
     LetterTemplateCreate,
     LetterTemplateUpdate,
@@ -1886,3 +1887,129 @@ class LetterService:
     def _html_to_reportlab(self, html_content: str) -> str:
         """Legacy method - calls the styled version."""
         return self._html_to_reportlab_styled(html_content)
+
+    # ============ Letterhead Library Methods ============
+
+    async def get_letterheads(self, include_archived: bool = False) -> List[dict]:
+        """Get all letterheads (summaries only, no full image data)."""
+        query = select(Letterhead)
+        if not include_archived:
+            query = query.where(Letterhead.is_archived == False)
+        query = query.order_by(Letterhead.is_default.desc(), Letterhead.created_at.desc())
+
+        result = await self.db.execute(query)
+        letterheads = result.scalars().all()
+        return [lh.to_summary_dict() for lh in letterheads]
+
+    async def get_letterhead(self, letterhead_id: int) -> Optional[dict]:
+        """Get a single letterhead with full image data."""
+        query = select(Letterhead).where(Letterhead.id == letterhead_id)
+        result = await self.db.execute(query)
+        letterhead = result.scalar_one_or_none()
+        if letterhead:
+            return letterhead.to_dict()
+        return None
+
+    async def create_letterhead(self, data: dict) -> dict:
+        """Create a new letterhead."""
+        import base64
+        from PIL import Image
+        from io import BytesIO
+
+        image_data = data.get("image_data")
+        if not image_data:
+            raise ValueError("image_data is required")
+
+        # Generate thumbnail
+        thumbnail_data = None
+        width = None
+        height = None
+
+        try:
+            # Remove data URL prefix if present
+            if "base64," in image_data:
+                image_data_clean = image_data.split("base64,")[1]
+            else:
+                image_data_clean = image_data
+
+            # Decode and get image info
+            img_bytes = base64.b64decode(image_data_clean)
+            img = Image.open(BytesIO(img_bytes))
+            width, height = img.size
+
+            # Generate thumbnail (max 200px width)
+            thumb_width = 200
+            thumb_height = int((thumb_width / width) * height)
+            img_thumb = img.copy()
+            img_thumb.thumbnail((thumb_width, thumb_height), Image.Resampling.LANCZOS)
+
+            # Convert thumbnail to base64
+            thumb_buffer = BytesIO()
+            img_format = img.format or "PNG"
+            img_thumb.save(thumb_buffer, format=img_format)
+            thumb_buffer.seek(0)
+            thumb_base64 = base64.b64encode(thumb_buffer.getvalue()).decode()
+
+            # Reconstruct data URL for thumbnail
+            mime_type = f"image/{img_format.lower()}"
+            thumbnail_data = f"data:{mime_type};base64,{thumb_base64}"
+
+        except Exception as e:
+            print(f"Error processing image for thumbnail: {e}")
+            # Continue without thumbnail
+
+        letterhead = Letterhead(
+            name=data.get("name", "Untitled Letterhead"),
+            description=data.get("description"),
+            image_data=image_data,
+            thumbnail_data=thumbnail_data,
+            width=width,
+            height=height,
+            is_default=data.get("is_default", False),
+        )
+
+        self.db.add(letterhead)
+        await self.db.commit()
+        await self.db.refresh(letterhead)
+
+        return letterhead.to_dict()
+
+    async def update_letterhead(self, letterhead_id: int, data: dict) -> Optional[dict]:
+        """Update a letterhead's name, description, or default status."""
+        query = select(Letterhead).where(Letterhead.id == letterhead_id)
+        result = await self.db.execute(query)
+        letterhead = result.scalar_one_or_none()
+
+        if not letterhead:
+            return None
+
+        if "name" in data:
+            letterhead.name = data["name"]
+        if "description" in data:
+            letterhead.description = data["description"]
+        if "is_default" in data:
+            # If setting as default, unset other defaults
+            if data["is_default"]:
+                await self.db.execute(
+                    update(Letterhead).values(is_default=False)
+                )
+            letterhead.is_default = data["is_default"]
+
+        await self.db.commit()
+        await self.db.refresh(letterhead)
+
+        return letterhead.to_dict()
+
+    async def delete_letterhead(self, letterhead_id: int) -> bool:
+        """Archive a letterhead (soft delete)."""
+        query = select(Letterhead).where(Letterhead.id == letterhead_id)
+        result = await self.db.execute(query)
+        letterhead = result.scalar_one_or_none()
+
+        if not letterhead:
+            return False
+
+        letterhead.is_archived = True
+        await self.db.commit()
+
+        return True

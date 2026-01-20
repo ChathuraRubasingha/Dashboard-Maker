@@ -55,9 +55,13 @@ import {
   Users,
   Globe,
   Pencil,
+  Library,
+  FolderOpen,
+  Image as ImageIcon,
+  AlignVerticalJustifyStart,
 } from 'lucide-react'
 import clsx from 'clsx'
-import { letterService } from '../services/letterService'
+import { letterService, LetterheadSummary } from '../services/letterService'
 import { metabaseService } from '../services/metabaseService'
 import { visualizationService } from '../services/visualizationService'
 import type {
@@ -149,7 +153,6 @@ export default function LetterBuilder() {
     opacity: 100,
     contentTopOffset: 0,
   })
-  const letterheadInputRef = useRef<HTMLInputElement>(null)
 
   // Text formatting state
   const [currentFormat, setCurrentFormat] = useState({
@@ -196,6 +199,15 @@ export default function LetterBuilder() {
     inputType: 'text' as 'text' | 'date' | 'textarea',
   })
 
+  // Letterhead library modal state
+  const [showLetterheadLibrary, setShowLetterheadLibrary] = useState(false)
+  const [letterheadLibraryTab, setLetterheadLibraryTab] = useState<'library' | 'upload'>('library')
+  const [uploadToLibrary, setUploadToLibrary] = useState(true)
+  const [newLetterheadName, setNewLetterheadName] = useState('')
+  const [newLetterheadDescription, setNewLetterheadDescription] = useState('')
+  const [pendingLetterheadImage, setPendingLetterheadImage] = useState<string | null>(null)
+  const [isSavingLetterhead, setIsSavingLetterhead] = useState(false)
+
   const documentRef = useRef<HTMLDivElement>(null)
 
   // DnD sensors
@@ -238,6 +250,12 @@ export default function LetterBuilder() {
     queryKey: ['visualization-columns', visualizationId],
     queryFn: () => letterService.getVisualizationColumns(visualizationId!),
     enabled: !!visualizationId && dataSourceType === 'visualization',
+  })
+
+  // Fetch letterhead library
+  const { data: letterheadLibrary = [], isLoading: isLoadingLetterheads, refetch: refetchLetterheads } = useQuery({
+    queryKey: ['letterheads'],
+    queryFn: () => letterService.listLetterheads(),
   })
 
   // Load template data
@@ -292,10 +310,6 @@ export default function LetterBuilder() {
     if (!databaseMetadata?.tables) return 0
     return databaseMetadata.tables.reduce((count: number, table: MetabaseTable) =>
       count + (table.fields?.length || 0), 0)
-  }, [databaseMetadata])
-
-  const totalTableCount = useMemo(() => {
-    return databaseMetadata?.tables?.length || 0
   }, [databaseMetadata])
 
   const LARGE_DATABASE_THRESHOLD = 500
@@ -665,8 +679,18 @@ export default function LetterBuilder() {
     setHasUnsavedChanges(true)
   }
 
-  // Handle letterhead upload
-  const handleLetterheadUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Remove letterhead
+  const removeLetterhead = () => {
+    setLetterhead(prev => ({
+      ...prev,
+      backgroundImage: null,
+      enabled: false,
+    }))
+    setHasUnsavedChanges(true)
+  }
+
+  // Handle letterhead upload for library modal
+  const handleLibraryLetterheadUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
 
@@ -683,28 +707,89 @@ export default function LetterBuilder() {
     const reader = new FileReader()
     reader.onload = (event) => {
       const base64 = event.target?.result as string
+      setPendingLetterheadImage(base64)
+      // Set default name from filename
+      const fileName = file.name.replace(/\.[^/.]+$/, '')
+      setNewLetterheadName(fileName)
+    }
+    reader.readAsDataURL(file)
+  }
+
+  // Select letterhead from library
+  const selectLetterheadFromLibrary = async (letterheadItem: LetterheadSummary) => {
+    try {
+      // Fetch full letterhead data (with full image)
+      const fullLetterhead = await letterService.getLetterhead(letterheadItem.id)
       setLetterhead(prev => ({
         ...prev,
-        backgroundImage: base64,
+        backgroundImage: fullLetterhead.image_data,
         enabled: true,
       }))
       setHasUnsavedChanges(true)
-    }
-    reader.readAsDataURL(file)
-
-    if (letterheadInputRef.current) {
-      letterheadInputRef.current.value = ''
+      setShowLetterheadLibrary(false)
+    } catch (error) {
+      console.error('Failed to load letterhead:', error)
+      alert('Failed to load letterhead')
     }
   }
 
-  // Remove letterhead
-  const removeLetterhead = () => {
+  // Save letterhead to library and optionally use it
+  const saveLetterheadToLibrary = async (useAfterSave: boolean = true) => {
+    if (!pendingLetterheadImage || !newLetterheadName.trim()) {
+      alert('Please provide an image and name')
+      return
+    }
+
+    setIsSavingLetterhead(true)
+    try {
+      const newLetterhead = await letterService.createLetterhead({
+        name: newLetterheadName.trim(),
+        description: newLetterheadDescription.trim() || undefined,
+        image_data: pendingLetterheadImage,
+      })
+
+      // Refetch library
+      refetchLetterheads()
+
+      if (useAfterSave) {
+        // Apply the letterhead
+        setLetterhead(prev => ({
+          ...prev,
+          backgroundImage: newLetterhead.image_data,
+          enabled: true,
+        }))
+        setHasUnsavedChanges(true)
+      }
+
+      // Reset modal state
+      setPendingLetterheadImage(null)
+      setNewLetterheadName('')
+      setNewLetterheadDescription('')
+      setShowLetterheadLibrary(false)
+    } catch (error) {
+      console.error('Failed to save letterhead:', error)
+      alert('Failed to save letterhead to library')
+    } finally {
+      setIsSavingLetterhead(false)
+    }
+  }
+
+  // Use uploaded image without saving to library
+  const useLetterheadWithoutSaving = () => {
+    if (!pendingLetterheadImage) return
+
     setLetterhead(prev => ({
       ...prev,
-      backgroundImage: null,
-      enabled: false,
+      backgroundImage: pendingLetterheadImage,
+      enabled: true,
     }))
     setHasUnsavedChanges(true)
+
+    // Reset modal state
+    setPendingLetterheadImage(null)
+    setNewLetterheadName('')
+    setNewLetterheadDescription('')
+    setShowLetterheadLibrary(false)
   }
 
   // Keyboard shortcuts
@@ -775,16 +860,6 @@ export default function LetterBuilder() {
       : tableColumns.length
     return totalMatches > MAX_DISPLAY_COLUMNS
   }, [tableColumns, columnSearch, isLargeDatabase])
-
-  // Group columns by table
-  const groupedColumns = useMemo(() => {
-    return filteredColumns.reduce((acc, col) => {
-      const tableName = col.table_name || 'Unknown'
-      if (!acc[tableName]) acc[tableName] = []
-      acc[tableName].push(col)
-      return acc
-    }, {} as Record<string, TableColumn[]>)
-  }, [filteredColumns])
 
   if (!isNewTemplate && isLoading) {
     return (
@@ -1610,7 +1685,19 @@ export default function LetterBuilder() {
 
                 {/* Letterhead */}
                 <div>
-                  <span className="text-xs font-semibold text-gray-700 uppercase tracking-wide block mb-2">Letterhead</span>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-semibold text-gray-700 uppercase tracking-wide">Letterhead</span>
+                    <button
+                      onClick={() => {
+                        setLetterheadLibraryTab('library')
+                        setShowLetterheadLibrary(true)
+                      }}
+                      className="text-xs text-indigo-600 hover:text-indigo-700 flex items-center gap-1"
+                    >
+                      <Library className="w-3 h-3" />
+                      Library
+                    </button>
+                  </div>
                   {letterhead.backgroundImage ? (
                     <div className="space-y-2">
                       <div className="relative group">
@@ -1623,12 +1710,25 @@ export default function LetterBuilder() {
                             e.currentTarget.style.display = 'none'
                           }}
                         />
-                        <button
-                          onClick={removeLetterhead}
-                          className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity rounded-lg flex items-center justify-center"
-                        >
-                          <Trash2 className="w-5 h-5 text-white" />
-                        </button>
+                        <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity rounded-lg flex items-center justify-center gap-2">
+                          <button
+                            onClick={() => {
+                              setLetterheadLibraryTab('library')
+                              setShowLetterheadLibrary(true)
+                            }}
+                            className="p-2 bg-white/20 hover:bg-white/30 rounded-lg transition-colors"
+                            title="Change letterhead"
+                          >
+                            <FolderOpen className="w-4 h-4 text-white" />
+                          </button>
+                          <button
+                            onClick={removeLetterhead}
+                            className="p-2 bg-white/20 hover:bg-white/30 rounded-lg transition-colors"
+                            title="Remove letterhead"
+                          >
+                            <Trash2 className="w-4 h-4 text-white" />
+                          </button>
+                        </div>
                       </div>
                       <div className="flex items-center justify-between">
                         <span className="text-xs text-gray-500">Enabled</span>
@@ -1684,21 +1784,29 @@ export default function LetterBuilder() {
                       </div>
                     </div>
                   ) : (
-                    <button
-                      onClick={() => letterheadInputRef.current?.click()}
-                      className="w-full flex items-center justify-center gap-2 py-4 border border-dashed border-gray-300 rounded-lg text-xs text-gray-500 hover:border-indigo-400 hover:text-indigo-600 hover:bg-indigo-50/50 transition-all"
-                    >
-                      <Upload className="w-4 h-4" />
-                      Upload Background
-                    </button>
+                    <div className="space-y-2">
+                      <button
+                        onClick={() => {
+                          setLetterheadLibraryTab('library')
+                          setShowLetterheadLibrary(true)
+                        }}
+                        className="w-full flex items-center justify-center gap-2 py-3 border border-dashed border-gray-300 rounded-lg text-xs text-gray-500 hover:border-indigo-400 hover:text-indigo-600 hover:bg-indigo-50/50 transition-all"
+                      >
+                        <FolderOpen className="w-4 h-4" />
+                        Select from Library
+                      </button>
+                      <button
+                        onClick={() => {
+                          setLetterheadLibraryTab('upload')
+                          setShowLetterheadLibrary(true)
+                        }}
+                        className="w-full flex items-center justify-center gap-2 py-3 border border-dashed border-gray-300 rounded-lg text-xs text-gray-500 hover:border-indigo-400 hover:text-indigo-600 hover:bg-indigo-50/50 transition-all"
+                      >
+                        <Upload className="w-4 h-4" />
+                        Upload New
+                      </button>
+                    </div>
                   )}
-                  <input
-                    ref={letterheadInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleLetterheadUpload}
-                    className="hidden"
-                  />
                 </div>
 
                 {/* Divider */}
@@ -1940,6 +2048,251 @@ export default function LetterBuilder() {
           </div>
         )}
 
+        {/* Letterhead Library Modal */}
+        {showLetterheadLibrary && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl mx-4 overflow-hidden max-h-[85vh] flex flex-col">
+              {/* Header */}
+              <div className="px-6 py-4 border-b border-gray-100 bg-gradient-to-r from-emerald-50 to-teal-50 flex-shrink-0">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 bg-emerald-100 rounded-xl flex items-center justify-center">
+                      <Library className="w-5 h-5 text-emerald-600" />
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-semibold text-gray-900">Letterhead Library</h3>
+                      <p className="text-xs text-gray-500">Select from saved letterheads or upload new</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setShowLetterheadLibrary(false)
+                      setPendingLetterheadImage(null)
+                      setNewLetterheadName('')
+                      setNewLetterheadDescription('')
+                    }}
+                    className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+                  >
+                    <X className="w-5 h-5 text-gray-400" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Tab Navigation */}
+              <div className="px-6 pt-4 flex-shrink-0">
+                <div className="flex gap-1 p-1 bg-gray-100 rounded-xl">
+                  <button
+                    onClick={() => setLetterheadLibraryTab('library')}
+                    className={clsx(
+                      'flex-1 flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-all',
+                      letterheadLibraryTab === 'library'
+                        ? 'bg-white text-gray-900 shadow-sm'
+                        : 'text-gray-500 hover:text-gray-700'
+                    )}
+                  >
+                    <FolderOpen className="w-4 h-4" />
+                    Library ({letterheadLibrary.length})
+                  </button>
+                  <button
+                    onClick={() => setLetterheadLibraryTab('upload')}
+                    className={clsx(
+                      'flex-1 flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-all',
+                      letterheadLibraryTab === 'upload'
+                        ? 'bg-white text-gray-900 shadow-sm'
+                        : 'text-gray-500 hover:text-gray-700'
+                    )}
+                  >
+                    <Upload className="w-4 h-4" />
+                    Upload New
+                  </button>
+                </div>
+              </div>
+
+              {/* Tab Content */}
+              <div className="flex-1 overflow-y-auto p-6">
+                {letterheadLibraryTab === 'library' ? (
+                  <div>
+                    {isLoadingLetterheads ? (
+                      <div className="flex items-center justify-center py-12">
+                        <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
+                      </div>
+                    ) : letterheadLibrary.length === 0 ? (
+                      <div className="text-center py-12">
+                        <div className="w-16 h-16 bg-gray-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                          <ImageIcon className="w-8 h-8 text-gray-400" />
+                        </div>
+                        <p className="text-gray-500 text-sm mb-4">No letterheads saved yet</p>
+                        <button
+                          onClick={() => setLetterheadLibraryTab('upload')}
+                          className="text-sm text-emerald-600 hover:text-emerald-700 font-medium"
+                        >
+                          Upload your first letterhead
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+                        {letterheadLibrary.map((item) => (
+                          <button
+                            key={item.id}
+                            onClick={() => selectLetterheadFromLibrary(item)}
+                            className="group relative bg-gray-50 rounded-xl border-2 border-gray-200 hover:border-emerald-400 hover:bg-emerald-50/30 transition-all overflow-hidden"
+                          >
+                            <div className="aspect-[3/2] flex items-center justify-center p-2">
+                              {item.thumbnail_data ? (
+                                <img
+                                  src={item.thumbnail_data}
+                                  alt={item.name}
+                                  className="max-w-full max-h-full object-contain"
+                                />
+                              ) : (
+                                <div className="w-12 h-12 bg-gray-200 rounded-lg flex items-center justify-center">
+                                  <ImageIcon className="w-6 h-6 text-gray-400" />
+                                </div>
+                              )}
+                            </div>
+                            <div className="px-3 py-2 border-t border-gray-100 bg-white">
+                              <p className="text-xs font-medium text-gray-700 truncate">{item.name}</p>
+                              {item.is_default && (
+                                <span className="text-[10px] text-emerald-600 font-medium">Default</span>
+                              )}
+                            </div>
+                            <div className="absolute inset-0 bg-emerald-500/0 group-hover:bg-emerald-500/10 transition-colors flex items-center justify-center">
+                              <span className="opacity-0 group-hover:opacity-100 text-sm font-medium text-emerald-700 bg-white/90 px-3 py-1.5 rounded-lg shadow-lg transition-opacity">
+                                Select
+                              </span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-5">
+                    {/* Upload Area */}
+                    {!pendingLetterheadImage ? (
+                      <label className="block cursor-pointer">
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleLibraryLetterheadUpload}
+                          className="hidden"
+                        />
+                        <div className="border-2 border-dashed border-gray-300 rounded-xl p-8 text-center hover:border-emerald-400 hover:bg-emerald-50/30 transition-all">
+                          <div className="w-16 h-16 bg-gray-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                            <Upload className="w-8 h-8 text-gray-400" />
+                          </div>
+                          <p className="text-gray-600 font-medium mb-1">Drop image here or click to upload</p>
+                          <p className="text-gray-400 text-sm">PNG, JPG up to 10MB</p>
+                        </div>
+                      </label>
+                    ) : (
+                      <div className="space-y-4">
+                        {/* Preview */}
+                        <div className="relative">
+                          <img
+                            src={pendingLetterheadImage}
+                            alt="Preview"
+                            className="w-full h-40 object-contain bg-gray-50 rounded-xl border border-gray-200"
+                          />
+                          <button
+                            onClick={() => setPendingLetterheadImage(null)}
+                            className="absolute top-2 right-2 p-1.5 bg-white/90 hover:bg-white rounded-lg shadow-sm"
+                          >
+                            <X className="w-4 h-4 text-gray-500" />
+                          </button>
+                        </div>
+
+                        {/* Name & Description */}
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                            Name <span className="text-red-400">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            value={newLetterheadName}
+                            onChange={(e) => setNewLetterheadName(e.target.value)}
+                            placeholder="e.g., Company Official Letterhead"
+                            className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                            Description <span className="text-gray-400 font-normal">(optional)</span>
+                          </label>
+                          <input
+                            type="text"
+                            value={newLetterheadDescription}
+                            onChange={(e) => setNewLetterheadDescription(e.target.value)}
+                            placeholder="e.g., For formal communications"
+                            className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
+                          />
+                        </div>
+
+                        {/* Save Options */}
+                        <div className="flex items-center gap-2 p-3 bg-emerald-50 rounded-xl">
+                          <input
+                            type="checkbox"
+                            id="saveToLibrary"
+                            checked={uploadToLibrary}
+                            onChange={(e) => setUploadToLibrary(e.target.checked)}
+                            className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
+                          />
+                          <label htmlFor="saveToLibrary" className="text-sm text-gray-700">
+                            Save to library for future use
+                          </label>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Footer - only show on upload tab with pending image */}
+              {letterheadLibraryTab === 'upload' && pendingLetterheadImage && (
+                <div className="px-6 py-4 border-t border-gray-100 bg-gray-50 flex justify-end gap-3 flex-shrink-0">
+                  <button
+                    onClick={() => {
+                      setPendingLetterheadImage(null)
+                      setNewLetterheadName('')
+                      setNewLetterheadDescription('')
+                    }}
+                    className="px-4 py-2 text-sm font-medium text-gray-600 hover:text-gray-800 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  {uploadToLibrary ? (
+                    <button
+                      onClick={() => saveLetterheadToLibrary(true)}
+                      disabled={!newLetterheadName.trim() || isSavingLetterhead}
+                      className={clsx(
+                        'px-5 py-2 text-sm font-semibold rounded-lg transition-all flex items-center gap-2',
+                        newLetterheadName.trim() && !isSavingLetterhead
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-lg shadow-emerald-200'
+                          : 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                      )}
+                    >
+                      {isSavingLetterhead ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Check className="w-4 h-4" />
+                      )}
+                      Save & Use
+                    </button>
+                  ) : (
+                    <button
+                      onClick={useLetterheadWithoutSaving}
+                      className="px-5 py-2 text-sm font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 shadow-lg shadow-emerald-200 transition-all flex items-center gap-2"
+                    >
+                      <Check className="w-4 h-4" />
+                      Use Letterhead
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Drag Overlay */}
         <DragOverlay>
           {draggedColumn && (
@@ -1970,63 +2323,6 @@ function DroppableEditor({ id, children }: { id: string; children: React.ReactNo
     </div>
   )
 }
-
-// Optimized Column List
-const VirtualizedColumnList = memo(function VirtualizedColumnList({
-  columns,
-  groupedColumns,
-  onInsertColumn,
-}: {
-  columns: TableColumn[]
-  groupedColumns: Record<string, TableColumn[]>
-  onInsertColumn: (name: string) => void
-}) {
-  if (columns.length === 0) {
-    return null
-  }
-
-  return (
-    <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
-      {Object.entries(groupedColumns).map(([tableName, cols]) => (
-        <div key={tableName}>
-          <div className="flex items-center gap-2 mb-2 sticky top-0 bg-white py-1 z-10">
-            <Table2 className="w-3 h-3 text-gray-400" />
-            <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider truncate">{tableName}</span>
-          </div>
-          <div className="space-y-1.5">
-            {cols.map((col) => {
-              const TypeIcon = getColumnTypeIcon(col.base_type)
-              return (
-                <div
-                  key={`${tableName}-${col.name}`}
-                  className="flex items-center gap-2 px-3 py-2 bg-white border border-gray-200 rounded-xl hover:border-indigo-300 hover:bg-indigo-50/30 transition-all duration-200 group cursor-pointer"
-                  onClick={() => onInsertColumn(col.name)}
-                >
-                  <div className="w-6 h-6 rounded-lg bg-gray-100 group-hover:bg-indigo-100 flex items-center justify-center transition-colors">
-                    <TypeIcon className="w-3.5 h-3.5 text-gray-500 group-hover:text-indigo-600 transition-colors" />
-                  </div>
-                  <span className="text-sm text-gray-700 truncate flex-1 group-hover:text-indigo-700 transition-colors" title={`${col.table_name}.${col.name}`}>
-                    {col.display_name}
-                  </span>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onInsertColumn(col.name)
-                    }}
-                    className="p-1 opacity-0 group-hover:opacity-100 bg-indigo-100 hover:bg-indigo-200 rounded-lg transition-all"
-                    title="Insert field"
-                  >
-                    <Plus className="w-3.5 h-3.5 text-indigo-600" />
-                  </button>
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      ))}
-    </div>
-  )
-})
 
 // Placeholder Dropdown
 const PlaceholderDropdown = memo(function PlaceholderDropdown({
@@ -2185,7 +2481,7 @@ function ExportModal({
         backgroundColor: '#ffffff',
       })
 
-      const img = new Image()
+      const img = new window.Image()
       await new Promise<void>((resolve, reject) => {
         img.onload = () => resolve()
         img.onerror = reject

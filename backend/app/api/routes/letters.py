@@ -283,3 +283,88 @@ async def download_generated_letters(
         print(f"Error downloading generated file: {e}")
         print(traceback.format_exc())
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ============ Letterhead Library Endpoints ============
+
+@router.get("/letterheads")
+async def list_letterheads(
+    include_archived: bool = Query(False),
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """List all letterheads (returns summaries without full image data)."""
+    service = LetterService(db)
+    letterheads = await service.get_letterheads(include_archived=include_archived)
+    return letterheads
+
+
+@router.get("/letterheads/{letterhead_id}")
+async def get_letterhead(
+    letterhead_id: int,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Get a single letterhead with full image data."""
+    service = LetterService(db)
+    letterhead = await service.get_letterhead(letterhead_id)
+    if not letterhead:
+        raise HTTPException(status_code=404, detail="Letterhead not found")
+    return letterhead
+
+
+@router.post("/letterheads")
+async def create_letterhead(
+    data: dict,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Upload a new letterhead to the library."""
+    try:
+        service = LetterService(db)
+        letterhead = await service.create_letterhead(data)
+        return letterhead
+    except Exception as e:
+        import traceback
+        print(f"Error creating letterhead: {e}")
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.put("/letterheads/{letterhead_id}")
+async def update_letterhead(
+    letterhead_id: int,
+    data: dict,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Update a letterhead's name or description."""
+    try:
+        service = LetterService(db)
+        letterhead = await service.update_letterhead(letterhead_id, data)
+        if not letterhead:
+            raise HTTPException(status_code=404, detail="Letterhead not found")
+        return letterhead
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.delete("/letterheads/{letterhead_id}")
+async def delete_letterhead(
+    letterhead_id: int,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Delete (archive) a letterhead."""
+    try:
+        service = LetterService(db)
+        success = await service.delete_letterhead(letterhead_id)
+        if not success:
+            raise HTTPException(status_code=404, detail="Letterhead not found")
+        return {"success": True}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

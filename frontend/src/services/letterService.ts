@@ -122,4 +122,64 @@ export const letterService = {
     link.remove()
     window.URL.revokeObjectURL(url)
   },
+
+  // ============ Letterhead Library ============
+
+  async listLetterheads(includeArchived = false): Promise<LetterheadSummary[]> {
+    const response = await api.get<LetterheadSummary[]>('/letters/letterheads', {
+      params: { include_archived: includeArchived },
+    })
+    return response.data
+  },
+
+  async getLetterhead(id: number): Promise<Letterhead> {
+    const response = await api.get<Letterhead>(`/letters/letterheads/${id}`)
+    return response.data
+  },
+
+  async createLetterhead(data: LetterheadCreate): Promise<Letterhead> {
+    const response = await api.post<Letterhead>('/letters/letterheads', data)
+    return response.data
+  },
+
+  async updateLetterhead(id: number, data: LetterheadUpdate): Promise<Letterhead> {
+    const response = await api.put<Letterhead>(`/letters/letterheads/${id}`, data)
+    return response.data
+  },
+
+  async deleteLetterhead(id: number): Promise<void> {
+    await api.delete(`/letters/letterheads/${id}`)
+  },
+}
+
+// ============ Letterhead Types ============
+
+export interface LetterheadSummary {
+  id: number
+  name: string
+  description?: string
+  thumbnail_data?: string
+  width?: number
+  height?: number
+  is_default: boolean
+  created_at?: string
+}
+
+export interface Letterhead extends LetterheadSummary {
+  image_data: string
+  is_archived: boolean
+  updated_at?: string
+}
+
+export interface LetterheadCreate {
+  name: string
+  description?: string
+  image_data: string
+  is_default?: boolean
+}
+
+export interface LetterheadUpdate {
+  name?: string
+  description?: string
+  is_default?: boolean
 }

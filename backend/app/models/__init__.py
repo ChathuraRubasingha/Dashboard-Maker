@@ -5,6 +5,7 @@ from app.models.report import Report
 from app.models.excel_report import ExcelTemplateReport
 from app.models.excel_template import ExcelTemplate
 from app.models.letter_template import LetterTemplate
+from app.models.letterhead import Letterhead
 
 __all__ = [
     "Dashboard",
@@ -17,4 +18,5 @@ __all__ = [
     "ExcelTemplateReport",
     "ExcelTemplate",
     "LetterTemplate",
+    "Letterhead",
 ]

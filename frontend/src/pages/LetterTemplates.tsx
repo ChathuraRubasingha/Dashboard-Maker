@@ -19,11 +19,7 @@ import {
   Send,
   FileSignature,
   Sparkles,
-  ChevronRight,
-  Filter,
   SortAsc,
-  Eye,
-  BarChart3,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { letterService } from '../services/letterService'
