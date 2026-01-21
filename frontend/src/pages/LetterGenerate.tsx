@@ -842,6 +842,21 @@ export default function LetterGenerate() {
             </div>
 
             <div className="max-w-3xl mx-auto space-y-6">
+              {/* Debug Info - Remove after testing */}
+              {process.env.NODE_ENV === 'development' && (
+                <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 text-xs">
+                  <div className="font-bold mb-2">Debug Info:</div>
+                  <div>Total placeholders: {template?.placeholders?.length || 0}</div>
+                  <div>Manual placeholders: {manualPlaceholders.length}</div>
+                  <div>Global placeholders: {globalPlaceholders.length}</div>
+                  <div>Per-employee placeholders: {perEmployeePlaceholders.length}</div>
+                  <div className="mt-2">
+                    <div className="font-semibold">Template placeholders:</div>
+                    <pre className="text-[10px] mt-1 overflow-auto">{JSON.stringify(template?.placeholders, null, 2)}</pre>
+                  </div>
+                </div>
+              )}
+
               {/* Global Values */}
               {globalPlaceholders.length > 0 && (
                 <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
