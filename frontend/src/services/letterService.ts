@@ -150,6 +150,34 @@ export const letterService = {
   async deleteLetterhead(id: number): Promise<void> {
     await api.delete(`/letters/letterheads/${id}`)
   },
+
+  // ============ Custom Placeholders Library ============
+
+  async listCustomPlaceholders(includeInactive = false): Promise<CustomPlaceholder[]> {
+    const response = await api.get<CustomPlaceholder[]>('/letters/custom-placeholders', {
+      params: { include_inactive: includeInactive },
+    })
+    return response.data
+  },
+
+  async getCustomPlaceholder(id: number): Promise<CustomPlaceholder> {
+    const response = await api.get<CustomPlaceholder>(`/letters/custom-placeholders/${id}`)
+    return response.data
+  },
+
+  async createCustomPlaceholder(data: CustomPlaceholderCreate): Promise<CustomPlaceholder> {
+    const response = await api.post<CustomPlaceholder>('/letters/custom-placeholders', data)
+    return response.data
+  },
+
+  async updateCustomPlaceholder(id: number, data: CustomPlaceholderUpdate): Promise<CustomPlaceholder> {
+    const response = await api.put<CustomPlaceholder>(`/letters/custom-placeholders/${id}`, data)
+    return response.data
+  },
+
+  async deleteCustomPlaceholder(id: number): Promise<void> {
+    await api.delete(`/letters/custom-placeholders/${id}`)
+  },
 }
 
 // ============ Letterhead Types ============
@@ -182,4 +210,38 @@ export interface LetterheadUpdate {
   name?: string
   description?: string
   is_default?: boolean
+}
+
+// ============ Custom Placeholder Types ============
+
+export interface CustomPlaceholder {
+  id: number
+  name: string
+  display_name: string
+  description?: string
+  scope: 'global' | 'per_employee'
+  input_type: 'text' | 'date' | 'textarea'
+  default_value?: string
+  is_active: boolean
+  created_at?: string
+  updated_at?: string
+}
+
+export interface CustomPlaceholderCreate {
+  name: string
+  display_name?: string
+  description?: string
+  scope?: 'global' | 'per_employee'
+  input_type?: 'text' | 'date' | 'textarea'
+  default_value?: string
+}
+
+export interface CustomPlaceholderUpdate {
+  name?: string
+  display_name?: string
+  description?: string
+  scope?: 'global' | 'per_employee'
+  input_type?: 'text' | 'date' | 'textarea'
+  default_value?: string
+  is_active?: boolean
 }

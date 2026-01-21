@@ -368,3 +368,92 @@ async def delete_letterhead(
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ============ Custom Placeholders Library Endpoints ============
+
+@router.get("/custom-placeholders")
+async def list_custom_placeholders(
+    include_inactive: bool = Query(False),
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """List all custom placeholders."""
+    service = LetterService(db)
+    placeholders = await service.get_custom_placeholders(include_inactive=include_inactive)
+    return placeholders
+
+
+@router.get("/custom-placeholders/{placeholder_id}")
+async def get_custom_placeholder(
+    placeholder_id: int,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Get a single custom placeholder."""
+    service = LetterService(db)
+    placeholder = await service.get_custom_placeholder(placeholder_id)
+    if not placeholder:
+        raise HTTPException(status_code=404, detail="Custom placeholder not found")
+    return placeholder
+
+
+@router.post("/custom-placeholders")
+async def create_custom_placeholder(
+    data: dict,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Create a new custom placeholder."""
+    try:
+        service = LetterService(db)
+        placeholder = await service.create_custom_placeholder(data)
+        return placeholder
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        import traceback
+        print(f"Error creating custom placeholder: {e}")
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.put("/custom-placeholders/{placeholder_id}")
+async def update_custom_placeholder(
+    placeholder_id: int,
+    data: dict,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Update a custom placeholder."""
+    try:
+        service = LetterService(db)
+        placeholder = await service.update_custom_placeholder(placeholder_id, data)
+        if not placeholder:
+            raise HTTPException(status_code=404, detail="Custom placeholder not found")
+        return placeholder
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.delete("/custom-placeholders/{placeholder_id}")
+async def delete_custom_placeholder(
+    placeholder_id: int,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Delete (deactivate) a custom placeholder."""
+    try:
+        service = LetterService(db)
+        success = await service.delete_custom_placeholder(placeholder_id)
+        if not success:
+            raise HTTPException(status_code=404, detail="Custom placeholder not found")
+        return {"success": True}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

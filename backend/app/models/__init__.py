@@ -6,6 +6,7 @@ from app.models.excel_report import ExcelTemplateReport
 from app.models.excel_template import ExcelTemplate
 from app.models.letter_template import LetterTemplate
 from app.models.letterhead import Letterhead
+from app.models.custom_placeholder import CustomPlaceholder
 
 __all__ = [
     "Dashboard",
@@ -19,4 +20,5 @@ __all__ = [
     "ExcelTemplate",
     "LetterTemplate",
     "Letterhead",
+    "CustomPlaceholder",
 ]

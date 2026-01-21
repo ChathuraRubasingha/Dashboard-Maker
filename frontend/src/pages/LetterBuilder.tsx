@@ -61,7 +61,7 @@ import {
   AlignVerticalJustifyStart,
 } from 'lucide-react'
 import clsx from 'clsx'
-import { letterService, LetterheadSummary } from '../services/letterService'
+import { letterService, LetterheadSummary, CustomPlaceholder } from '../services/letterService'
 import { metabaseService } from '../services/metabaseService'
 import { visualizationService } from '../services/visualizationService'
 import type {
@@ -257,6 +257,12 @@ export default function LetterBuilder() {
   const { data: letterheadLibrary = [], isLoading: isLoadingLetterheads, refetch: refetchLetterheads } = useQuery({
     queryKey: ['letterheads'],
     queryFn: () => letterService.listLetterheads(),
+  })
+
+  // Fetch custom placeholders library
+  const { data: customPlaceholderLibrary = [], refetch: refetchCustomPlaceholders } = useQuery({
+    queryKey: ['custom-placeholders'],
+    queryFn: () => letterService.listCustomPlaceholders(),
   })
 
   // Load template data
@@ -1855,10 +1861,11 @@ export default function LetterBuilder() {
         </div>
 
         {/* Placeholder Dropdown */}
-        {showPlaceholderDropdown && (tableColumns.length > 0 || placeholders.filter(p => p.type === 'manual').length > 0) && (
+        {showPlaceholderDropdown && (tableColumns.length > 0 || customPlaceholderLibrary.length > 0 || placeholders.filter(p => p.type === 'manual').length > 0) && (
           <PlaceholderDropdown
             columns={tableColumns}
             customPlaceholders={placeholders.filter(p => p.type === 'manual')}
+            libraryPlaceholders={customPlaceholderLibrary}
             position={placeholderDropdownPosition}
             search={placeholderSearchInDropdown}
             onSearchChange={setPlaceholderSearchInDropdown}
@@ -2031,14 +2038,35 @@ export default function LetterBuilder() {
                   Cancel
                 </button>
                 <button
-                  onClick={() => {
+                  onClick={async () => {
                     if (!newManualPlaceholder.name.trim()) return
-                    // Check if placeholder already exists
+                    // Check if placeholder already exists in current template
                     if (placeholders.find(p => p.name === newManualPlaceholder.name)) {
-                      alert('A placeholder with this name already exists')
+                      alert('A placeholder with this name already exists in this template')
                       return
                     }
-                    // Add placeholder
+                    // Check if it exists in the library - if not, save it
+                    const existsInLibrary = customPlaceholderLibrary.find(
+                      p => p.name === newManualPlaceholder.name
+                    )
+                    if (!existsInLibrary) {
+                      try {
+                        // Save to library for reuse across templates
+                        await letterService.createCustomPlaceholder({
+                          name: newManualPlaceholder.name,
+                          scope: newManualPlaceholder.scope,
+                          input_type: newManualPlaceholder.inputType,
+                        })
+                        // Refresh the library
+                        refetchCustomPlaceholders()
+                      } catch (error: any) {
+                        // If it's a duplicate error from another template, just continue
+                        if (!error.response?.data?.detail?.includes('already exists')) {
+                          console.error('Failed to save custom placeholder to library:', error)
+                        }
+                      }
+                    }
+                    // Add placeholder to this template
                     setPlaceholders([
                       ...placeholders,
                       {
@@ -2351,6 +2379,7 @@ function DroppableEditor({ id, children }: { id: string; children: React.ReactNo
 const PlaceholderDropdown = memo(function PlaceholderDropdown({
   columns,
   customPlaceholders = [],
+  libraryPlaceholders = [],
   position,
   search,
   onSearchChange,
@@ -2359,6 +2388,7 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
 }: {
   columns: TableColumn[]
   customPlaceholders?: LetterPlaceholder[]
+  libraryPlaceholders?: CustomPlaceholder[]
   position: { x: number; y: number }
   search: string
   onSearchChange: (value: string) => void
@@ -2373,10 +2403,10 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
     inputRef.current?.focus()
   }, [])
 
-  const { filtered, groupedColumns, filteredCustom, hasMore } = useMemo(() => {
+  const { filtered, groupedColumns, filteredCustom, filteredLibrary, hasMore } = useMemo(() => {
     const searchLower = search.toLowerCase()
 
-    // Filter custom placeholders
+    // Filter custom placeholders from current template
     const filteredCustomPlaceholders = search
       ? customPlaceholders.filter(p =>
           p.name.toLowerCase().includes(searchLower) ||
@@ -2384,8 +2414,20 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
         )
       : customPlaceholders
 
+    // Filter library placeholders (exclude ones already in current template)
+    const templatePlaceholderNames = new Set(customPlaceholders.map(p => p.name))
+    const availableLibraryPlaceholders = libraryPlaceholders.filter(
+      p => !templatePlaceholderNames.has(p.name)
+    )
+    const filteredLibraryPlaceholders = search
+      ? availableLibraryPlaceholders.filter(p =>
+          p.name.toLowerCase().includes(searchLower) ||
+          p.display_name.toLowerCase().includes(searchLower)
+        )
+      : availableLibraryPlaceholders
+
     if (isLargeDataset && search.length < 2) {
-      return { filtered: [], groupedColumns: {}, filteredCustom: filteredCustomPlaceholders, hasMore: false }
+      return { filtered: [], groupedColumns: {}, filteredCustom: filteredCustomPlaceholders, filteredLibrary: filteredLibraryPlaceholders, hasMore: false }
     }
 
     const allFiltered = search
@@ -2406,23 +2448,25 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
       return acc
     }, {} as Record<string, TableColumn[]>)
 
-    return { filtered: filteredCols, groupedColumns: grouped, filteredCustom: filteredCustomPlaceholders, hasMore }
-  }, [columns, customPlaceholders, search, isLargeDataset])
+    return { filtered: filteredCols, groupedColumns: grouped, filteredCustom: filteredCustomPlaceholders, filteredLibrary: filteredLibraryPlaceholders, hasMore }
+  }, [columns, customPlaceholders, libraryPlaceholders, search, isLargeDataset])
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
       onClose()
     } else if (e.key === 'Enter') {
-      // Prioritize custom placeholders, then database columns
+      // Prioritize: current template custom -> library -> database columns
       if (filteredCustom.length > 0) {
         onSelect(filteredCustom[0].name)
+      } else if (filteredLibrary.length > 0) {
+        onSelect(filteredLibrary[0].name)
       } else if (filtered.length > 0) {
         onSelect(filtered[0].name)
       }
     }
   }
 
-  const totalResults = filtered.length + filteredCustom.length
+  const totalResults = filtered.length + filteredCustom.length + filteredLibrary.length
 
   return (
     <>
@@ -2449,7 +2493,7 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
           </div>
         </div>
         <div className="max-h-72 overflow-y-auto">
-          {isLargeDataset && search.length < 2 && filteredCustom.length === 0 ? (
+          {isLargeDataset && search.length < 2 && filteredCustom.length === 0 && filteredLibrary.length === 0 ? (
             <div className="text-center py-8">
               <div className="w-12 h-12 rounded-2xl bg-gray-100 flex items-center justify-center mx-auto mb-3">
                 <Search className="w-6 h-6 text-gray-400" />
@@ -2461,12 +2505,12 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
             <p className="text-sm text-gray-500 text-center py-8">No fields found</p>
           ) : (
             <>
-              {/* Custom Placeholders Section */}
+              {/* Custom Placeholders in This Template */}
               {filteredCustom.length > 0 && (
                 <div>
                   <div className="sticky top-0 bg-gradient-to-r from-violet-50 to-purple-50 px-3 py-2 border-b border-violet-100 flex items-center gap-2">
                     <Sparkles className="w-3 h-3 text-violet-500" />
-                    <span className="text-xs font-semibold text-violet-600 uppercase tracking-wider">Custom Fields</span>
+                    <span className="text-xs font-semibold text-violet-600 uppercase tracking-wider">In This Template</span>
                   </div>
                   {filteredCustom.map((placeholder) => {
                     const displayName = placeholder.name.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())
@@ -2485,6 +2529,37 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
                           <span className="text-xs text-gray-400">{scopeLabel}</span>
                         </div>
                         <code className="text-xs text-violet-500 font-mono bg-violet-50 px-2 py-0.5 rounded-md flex-shrink-0">
+                          @{placeholder.name}
+                        </code>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+
+              {/* Library Placeholders (saved for reuse) */}
+              {filteredLibrary.length > 0 && (
+                <div>
+                  <div className="sticky top-0 bg-gradient-to-r from-amber-50 to-orange-50 px-3 py-2 border-b border-amber-100 flex items-center gap-2">
+                    <Library className="w-3 h-3 text-amber-600" />
+                    <span className="text-xs font-semibold text-amber-700 uppercase tracking-wider">Library</span>
+                  </div>
+                  {filteredLibrary.map((placeholder) => {
+                    const scopeLabel = placeholder.scope === 'per_employee' ? 'Per Record' : 'Global'
+                    return (
+                      <button
+                        key={`library-${placeholder.name}`}
+                        onClick={() => onSelect(placeholder.name)}
+                        className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-amber-50 transition-colors text-left group"
+                      >
+                        <div className="w-7 h-7 rounded-lg bg-amber-100 group-hover:bg-amber-200 flex items-center justify-center transition-colors">
+                          <Sparkles className="w-4 h-4 text-amber-600 group-hover:text-amber-700 transition-colors" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <span className="text-sm text-gray-700 truncate block group-hover:text-amber-700 transition-colors">{placeholder.display_name}</span>
+                          <span className="text-xs text-gray-400">{scopeLabel}</span>
+                        </div>
+                        <code className="text-xs text-amber-600 font-mono bg-amber-50 px-2 py-0.5 rounded-md flex-shrink-0">
                           @{placeholder.name}
                         </code>
                       </button>

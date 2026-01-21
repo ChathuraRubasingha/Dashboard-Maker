@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models.letter_template import LetterTemplate
 from app.models.letterhead import Letterhead
+from app.models.custom_placeholder import CustomPlaceholder
 from app.schemas.letter_template import (
     LetterTemplateCreate,
     LetterTemplateUpdate,
@@ -2010,6 +2011,120 @@ class LetterService:
             return False
 
         letterhead.is_archived = True
+        await self.db.commit()
+
+        return True
+
+    # ============ Custom Placeholder Methods ============
+
+    async def get_custom_placeholders(self, include_inactive: bool = False) -> List[dict]:
+        """Get all custom placeholders."""
+        query = select(CustomPlaceholder)
+        if not include_inactive:
+            query = query.where(CustomPlaceholder.is_active == True)
+        query = query.order_by(CustomPlaceholder.name)
+
+        result = await self.db.execute(query)
+        placeholders = result.scalars().all()
+
+        return [p.to_dict() for p in placeholders]
+
+    async def get_custom_placeholder(self, placeholder_id: int) -> Optional[dict]:
+        """Get a single custom placeholder by ID."""
+        query = select(CustomPlaceholder).where(CustomPlaceholder.id == placeholder_id)
+        result = await self.db.execute(query)
+        placeholder = result.scalar_one_or_none()
+
+        if not placeholder:
+            return None
+
+        return placeholder.to_dict()
+
+    async def create_custom_placeholder(self, data: dict) -> dict:
+        """Create a new custom placeholder."""
+        name = data.get("name", "").strip().lower()
+
+        # Validate name format (lowercase, underscores, alphanumeric)
+        if not name:
+            raise ValueError("Placeholder name is required")
+        if not re.match(r'^[a-z][a-z0-9_]*$', name):
+            raise ValueError("Placeholder name must start with a letter and contain only lowercase letters, numbers, and underscores")
+
+        # Check for duplicate name
+        existing = await self.db.execute(
+            select(CustomPlaceholder).where(CustomPlaceholder.name == name)
+        )
+        if existing.scalar_one_or_none():
+            raise ValueError(f"A placeholder with name '{name}' already exists")
+
+        placeholder = CustomPlaceholder(
+            name=name,
+            display_name=data.get("display_name") or name.replace("_", " ").title(),
+            description=data.get("description"),
+            scope=data.get("scope", "global"),
+            input_type=data.get("input_type", "text"),
+            default_value=data.get("default_value"),
+            is_active=True,
+        )
+
+        self.db.add(placeholder)
+        await self.db.commit()
+        await self.db.refresh(placeholder)
+
+        return placeholder.to_dict()
+
+    async def update_custom_placeholder(self, placeholder_id: int, data: dict) -> Optional[dict]:
+        """Update a custom placeholder."""
+        query = select(CustomPlaceholder).where(CustomPlaceholder.id == placeholder_id)
+        result = await self.db.execute(query)
+        placeholder = result.scalar_one_or_none()
+
+        if not placeholder:
+            return None
+
+        # Check for name uniqueness if changing name
+        if "name" in data and data["name"] != placeholder.name:
+            new_name = data["name"].strip().lower()
+            if not re.match(r'^[a-z][a-z0-9_]*$', new_name):
+                raise ValueError("Placeholder name must start with a letter and contain only lowercase letters, numbers, and underscores")
+            existing = await self.db.execute(
+                select(CustomPlaceholder).where(
+                    CustomPlaceholder.name == new_name,
+                    CustomPlaceholder.id != placeholder_id
+                )
+            )
+            if existing.scalar_one_or_none():
+                raise ValueError(f"A placeholder with name '{new_name}' already exists")
+            placeholder.name = new_name
+
+        if "display_name" in data:
+            placeholder.display_name = data["display_name"]
+        if "description" in data:
+            placeholder.description = data["description"]
+        if "scope" in data:
+            placeholder.scope = data["scope"]
+        if "input_type" in data:
+            placeholder.input_type = data["input_type"]
+        if "default_value" in data:
+            placeholder.default_value = data["default_value"]
+        if "is_active" in data:
+            placeholder.is_active = data["is_active"]
+
+        await self.db.commit()
+        await self.db.refresh(placeholder)
+
+        return placeholder.to_dict()
+
+    async def delete_custom_placeholder(self, placeholder_id: int) -> bool:
+        """Deactivate a custom placeholder (soft delete)."""
+        query = select(CustomPlaceholder).where(CustomPlaceholder.id == placeholder_id)
+        result = await self.db.execute(query)
+        placeholder = result.scalar_one_or_none()
+
+        if not placeholder:
+            return False
+
+        placeholder.is_active = False
         await self.db.commit()
 
         return True
