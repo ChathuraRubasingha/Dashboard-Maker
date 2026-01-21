@@ -85,6 +85,7 @@ export default function LetterGenerate() {
   // Manual placeholder values
   const [globalValues, setGlobalValues] = useState<ManualPlaceholderValue[]>([])
   const [perEmployeeValues, setPerEmployeeValues] = useState<PerEmployeeValues[]>([])
+  const [validationAttempted, setValidationAttempted] = useState(false)
 
   // Generation result
   const [generationResult, setGenerationResult] = useState<{
@@ -176,15 +177,9 @@ export default function LetterGenerate() {
 
         const records: RecordOption[] = response.records.map((r: any) => {
           const idValue = r[idColumn] ?? r.id ?? r.ID ?? r.Id ?? ''
-          const nameFields = ['name', 'Name', 'NAME', 'title', 'Title', 'description', 'label', 'email', 'username']
-          let extraInfo = ''
-          for (const field of nameFields) {
-            if (r[field] && String(r[field]) !== String(idValue)) {
-              extraInfo = String(r[field])
-              break
-            }
-          }
-          const label = extraInfo ? `${idValue} - ${extraInfo}` : String(idValue)
+
+          // Simply show the value from the selected ID column
+          const label = String(idValue)
           return { id: String(idValue), label, data: r }
         })
         setAvailableRecords(records)
@@ -389,14 +384,36 @@ export default function LetterGenerate() {
 
   const canProceed = () => {
     switch (currentStep) {
-      case 'records': return selectedRecords.length > 0
-      case 'manual_values': return true
-      case 'generate': return true
-      default: return false
+      case 'records':
+        return selectedRecords.length > 0
+
+      case 'manual_values':
+        // Check all global placeholders are filled
+        const allGlobalFilled = globalValues.every(gv => gv.value && gv.value.trim())
+
+        // Check all per-employee placeholders are filled for all selected records
+        const allPerEmployeeFilled = perEmployeeValues.every(pev =>
+          pev.values.every(v => v.value && v.value.trim())
+        )
+
+        return allGlobalFilled && allPerEmployeeFilled
+
+      case 'generate':
+        return true
+
+      default:
+        return false
     }
   }
 
   const nextStep = () => {
+    // Validate before proceeding
+    if (currentStep === 'manual_values' && !canProceed()) {
+      setValidationAttempted(true)
+      alert('Please fill all required placeholder values before proceeding')
+      return
+    }
+
     switch (currentStep) {
       case 'records':
         if (manualPlaceholders.length > 0) {
@@ -408,6 +425,7 @@ export default function LetterGenerate() {
         break
       case 'manual_values':
         setAutoPreviewTriggered(false)
+        setValidationAttempted(false)  // Reset validation state
         setCurrentStep('generate')
         break
     }
@@ -663,10 +681,13 @@ export default function LetterGenerate() {
                     ) : (
                       <>
                         {/* Header Row */}
-                        <div className="px-4 py-2.5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between sticky top-0">
-                          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
-                            {availableRecords.length} Records
-                          </span>
+                        <div className="px-4 py-3 border-b border-slate-200 bg-gradient-to-r from-slate-50 to-slate-100/50 flex items-center justify-between sticky top-0 z-10">
+                          <div className="flex items-center gap-2">
+                            <div className="w-1.5 h-1.5 rounded-full bg-green-500"></div>
+                            <span className="text-xs font-bold text-slate-700">
+                              {availableRecords.length} {availableRecords.length === 1 ? 'Record' : 'Records'} Available
+                            </span>
+                          </div>
                           <button
                             onClick={() => {
                               const newSelections = [...selectedRecords]
@@ -677,7 +698,7 @@ export default function LetterGenerate() {
                               }
                               setSelectedRecords(newSelections)
                             }}
-                            className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 transition-colors"
+                            className="text-xs font-bold text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 px-2.5 py-1.5 rounded-lg transition-all"
                           >
                             Select all
                           </button>
@@ -691,7 +712,7 @@ export default function LetterGenerate() {
                                 key={record.id}
                                 onClick={() => toggleRecordSelection(record)}
                                 className={clsx(
-                                  'w-full px-4 py-3.5 flex items-center gap-3 transition-all text-left',
+                                  'w-full px-4 py-3.5 flex items-center gap-3 transition-all text-left group',
                                   isSelected
                                     ? 'bg-indigo-50/80'
                                     : 'hover:bg-slate-50'
@@ -702,21 +723,24 @@ export default function LetterGenerate() {
                                   'w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all flex-shrink-0',
                                   isSelected
                                     ? 'bg-indigo-500 border-indigo-500'
-                                    : 'border-slate-300 bg-white'
+                                    : 'border-slate-300 bg-white group-hover:border-slate-400'
                                 )}>
                                   {isSelected && <Check className="w-3 h-3 text-white" />}
                                 </div>
                                 {/* Record Info */}
                                 <div className="flex-1 min-w-0">
-                                  <div className={clsx(
-                                    'font-medium truncate',
-                                    isSelected ? 'text-indigo-900' : 'text-slate-700'
+                                  <p className={clsx(
+                                    'text-sm font-medium truncate',
+                                    isSelected ? 'text-indigo-900' : 'text-slate-700 group-hover:text-slate-900'
                                   )}>
                                     {record.label}
-                                  </div>
+                                  </p>
                                 </div>
                                 {isSelected && (
-                                  <div className="w-2 h-2 rounded-full bg-indigo-500 flex-shrink-0" />
+                                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                                    <span className="text-xs font-medium text-indigo-600">Selected</span>
+                                    <div className="w-2 h-2 rounded-full bg-indigo-500" />
+                                  </div>
                                 )}
                               </button>
                             )
@@ -833,56 +857,130 @@ export default function LetterGenerate() {
         {currentStep === 'manual_values' && (
           <div className="animate-in fade-in slide-in-from-right-4 duration-300">
             {/* Step Header */}
-            <div className="mb-8 text-center">
-              <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-500 to-purple-600 shadow-xl shadow-violet-500/25 mb-4">
-                <Sparkles className="w-8 h-8 text-white" />
+            <div className="mb-10 text-center">
+              <div className="inline-flex items-center justify-center w-20 h-20 rounded-3xl bg-gradient-to-br from-violet-500 via-purple-500 to-fuchsia-500 shadow-2xl shadow-purple-500/30 mb-5">
+                <Sparkles className="w-10 h-10 text-white" />
               </div>
-              <h2 className="text-2xl font-bold text-slate-900">Fill Manual Values</h2>
-              <p className="text-slate-500 mt-1">Enter values for custom placeholders</p>
+              <h2 className="text-3xl font-bold text-slate-900 mb-2">Fill Custom Values</h2>
+              <p className="text-slate-600 text-lg">Complete the information below to personalize your letters</p>
             </div>
 
-            <div className="max-w-3xl mx-auto space-y-6">
-              {/* Debug Info - Remove after testing */}
-              {process.env.NODE_ENV === 'development' && (
-                <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 text-xs">
-                  <div className="font-bold mb-2">Debug Info:</div>
-                  <div>Total placeholders: {template?.placeholders?.length || 0}</div>
-                  <div>Manual placeholders: {manualPlaceholders.length}</div>
-                  <div>Global placeholders: {globalPlaceholders.length}</div>
-                  <div>Per-employee placeholders: {perEmployeePlaceholders.length}</div>
-                  <div className="mt-2">
-                    <div className="font-semibold">Template placeholders:</div>
-                    <pre className="text-[10px] mt-1 overflow-auto">{JSON.stringify(template?.placeholders, null, 2)}</pre>
+            <div className="max-w-4xl mx-auto space-y-6">
+              {/* Progress Indicator */}
+              <div className="bg-gradient-to-r from-violet-50 via-purple-50 to-fuchsia-50 rounded-2xl p-6 border border-purple-100 shadow-sm">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-3">
+                    {canProceed() ? (
+                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-green-400 to-emerald-500 flex items-center justify-center shadow-lg shadow-green-500/25">
+                        <CheckCircle2 className="w-7 h-7 text-white" />
+                      </div>
+                    ) : (
+                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center shadow-lg shadow-amber-500/25">
+                        <AlertCircle className="w-7 h-7 text-white" />
+                      </div>
+                    )}
+                    <div>
+                      <h3 className="text-lg font-bold text-slate-900">
+                        {canProceed() ? 'All Set!' : 'Complete Required Fields'}
+                      </h3>
+                      <p className="text-sm text-slate-600">
+                        {(() => {
+                          const totalGlobal = globalValues.length
+                          const filledGlobal = globalValues.filter(v => v.value?.trim()).length
+                          const totalPerEmp = perEmployeeValues.reduce((sum, pev) => sum + pev.values.length, 0)
+                          const filledPerEmp = perEmployeeValues.reduce(
+                            (sum, pev) => sum + pev.values.filter(v => v.value?.trim()).length,
+                            0
+                          )
+                          const total = totalGlobal + totalPerEmp
+                          const filled = filledGlobal + filledPerEmp
+                          return canProceed()
+                            ? `All ${total} fields completed successfully`
+                            : `${filled} of ${total} fields completed`
+                        })()}
+                      </p>
+                    </div>
                   </div>
+                  {!canProceed() && (
+                    <div className="text-right">
+                      <div className="text-3xl font-bold text-slate-900">
+                        {(() => {
+                          const totalGlobal = globalValues.length
+                          const filledGlobal = globalValues.filter(v => v.value?.trim()).length
+                          const totalPerEmp = perEmployeeValues.reduce((sum, pev) => sum + pev.values.length, 0)
+                          const filledPerEmp = perEmployeeValues.reduce(
+                            (sum, pev) => sum + pev.values.filter(v => v.value?.trim()).length,
+                            0
+                          )
+                          const total = totalGlobal + totalPerEmp
+                          const filled = filledGlobal + filledPerEmp
+                          return Math.round((filled / total) * 100)
+                        })()}%
+                      </div>
+                      <p className="text-xs text-slate-500 font-medium">Complete</p>
+                    </div>
+                  )}
                 </div>
-              )}
+                {!canProceed() && (
+                  <div className="mt-4">
+                    <div className="h-3 bg-white rounded-full overflow-hidden shadow-inner">
+                      <div
+                        className="h-full bg-gradient-to-r from-violet-500 to-fuchsia-500 transition-all duration-500 rounded-full"
+                        style={{
+                          width: `${(() => {
+                            const totalGlobal = globalValues.length
+                            const filledGlobal = globalValues.filter(v => v.value?.trim()).length
+                            const totalPerEmp = perEmployeeValues.reduce((sum, pev) => sum + pev.values.length, 0)
+                            const filledPerEmp = perEmployeeValues.reduce(
+                              (sum, pev) => sum + pev.values.filter(v => v.value?.trim()).length,
+                              0
+                            )
+                            const total = totalGlobal + totalPerEmp
+                            const filled = filledGlobal + filledPerEmp
+                            return Math.round((filled / total) * 100)
+                          })()}%`
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
 
               {/* Global Values */}
               {globalPlaceholders.length > 0 && (
-                <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-                  <div className="px-6 py-4 bg-gradient-to-r from-amber-50 to-orange-50 border-b border-amber-100">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 bg-white rounded-xl shadow-sm flex items-center justify-center">
-                        <Globe className="w-5 h-5 text-amber-600" />
+                <div className="bg-white rounded-3xl shadow-lg border border-slate-200 overflow-hidden">
+                  <div className="px-8 py-6 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600">
+                    <div className="flex items-center gap-4">
+                      <div className="w-14 h-14 bg-white/20 backdrop-blur-sm rounded-2xl flex items-center justify-center ring-4 ring-white/30">
+                        <Globe className="w-7 h-7 text-white" />
                       </div>
-                      <div>
-                        <h3 className="text-sm font-bold text-slate-900">Global Values</h3>
-                        <p className="text-xs text-slate-500">Same value for all {selectedRecords.length} recipient{selectedRecords.length > 1 ? 's' : ''}</p>
+                      <div className="flex-1">
+                        <h3 className="text-lg font-bold text-white mb-1">Global Values</h3>
+                        <p className="text-sm text-amber-50">Same value for all {selectedRecords.length} recipient{selectedRecords.length > 1 ? 's' : ''}</p>
+                      </div>
+                      <div className="px-4 py-2 bg-white/20 backdrop-blur-sm rounded-xl">
+                        <div className="text-2xl font-bold text-white">{globalValues.length}</div>
+                        <div className="text-xs text-amber-50 font-medium">Field{globalValues.length !== 1 ? 's' : ''}</div>
                       </div>
                     </div>
                   </div>
-                  <div className="p-6 space-y-5">
+                  <div className="p-8 space-y-6 bg-gradient-to-b from-slate-50/50 to-white">
                     {globalValues.map((gv, index) => {
                       const placeholder = globalPlaceholders.find(p => p.name === gv.placeholder_name)
                       const inputType = placeholder?.inputType || 'text'
+                      const isFilled = gv.value?.trim()
                       return (
-                        <div key={gv.placeholder_name}>
-                          <label className="flex items-center justify-between mb-2">
-                            <span className="text-sm font-semibold text-slate-700">
+                        <div key={gv.placeholder_name} className="group">
+                          <label className="flex items-center justify-between mb-3">
+                            <span className="text-base font-bold text-slate-800 flex items-center gap-2">
+                              <div className={clsx(
+                                "w-2 h-2 rounded-full transition-all",
+                                isFilled ? "bg-green-500" : "bg-slate-300 group-hover:bg-amber-400"
+                              )} />
                               {gv.placeholder_name.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
                             </span>
-                            <code className="text-xs px-2 py-0.5 bg-slate-100 text-slate-500 rounded-md font-mono">
-                              @{'{' + gv.placeholder_name + '}'}
+                            <code className="text-xs px-2.5 py-1 bg-amber-100 text-amber-700 rounded-lg font-mono font-semibold">
+                              @{gv.placeholder_name}
                             </code>
                           </label>
                           {inputType === 'textarea' ? (
@@ -894,8 +992,13 @@ export default function LetterGenerate() {
                                 setGlobalValues(newValues)
                               }}
                               placeholder={`Enter ${gv.placeholder_name.replace(/_/g, ' ')}...`}
-                              rows={3}
-                              className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-amber-500 focus:border-transparent focus:bg-white transition-all resize-none"
+                              rows={4}
+                              className={clsx(
+                                "w-full px-5 py-4 rounded-2xl text-base transition-all resize-none font-medium shadow-sm",
+                                validationAttempted && !gv.value?.trim()
+                                  ? "bg-red-50 border-2 border-red-400 focus:ring-4 focus:ring-red-500/20 focus:border-red-500 placeholder:text-red-300"
+                                  : "bg-white border-2 border-slate-200 focus:ring-4 focus:ring-amber-500/20 focus:border-amber-500 hover:border-amber-300 placeholder:text-slate-400"
+                              )}
                             />
                           ) : inputType === 'date' ? (
                             <input
@@ -906,7 +1009,12 @@ export default function LetterGenerate() {
                                 newValues[index] = { ...gv, value: e.target.value }
                                 setGlobalValues(newValues)
                               }}
-                              className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-amber-500 focus:border-transparent focus:bg-white transition-all"
+                              className={clsx(
+                                "w-full px-5 py-4 rounded-2xl text-base transition-all font-medium shadow-sm",
+                                validationAttempted && !gv.value?.trim()
+                                  ? "bg-red-50 border-2 border-red-400 focus:ring-4 focus:ring-red-500/20 focus:border-red-500"
+                                  : "bg-white border-2 border-slate-200 focus:ring-4 focus:ring-amber-500/20 focus:border-amber-500 hover:border-amber-300"
+                              )}
                             />
                           ) : (
                             <input
@@ -918,7 +1026,12 @@ export default function LetterGenerate() {
                                 setGlobalValues(newValues)
                               }}
                               placeholder={`Enter ${gv.placeholder_name.replace(/_/g, ' ')}...`}
-                              className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-amber-500 focus:border-transparent focus:bg-white transition-all"
+                              className={clsx(
+                                "w-full px-5 py-4 rounded-2xl text-base transition-all font-medium shadow-sm",
+                                validationAttempted && !gv.value?.trim()
+                                  ? "bg-red-50 border-2 border-red-400 focus:ring-4 focus:ring-red-500/20 focus:border-red-500 placeholder:text-red-300"
+                                  : "bg-white border-2 border-slate-200 focus:ring-4 focus:ring-amber-500/20 focus:border-amber-500 hover:border-amber-300 placeholder:text-slate-400"
+                              )}
                             />
                           )}
                         </div>
@@ -930,18 +1043,24 @@ export default function LetterGenerate() {
 
               {/* Per-Employee Values */}
               {perEmployeePlaceholders.length > 0 && (
-                <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-                  <div className="px-6 py-4 bg-gradient-to-r from-indigo-50 to-violet-50 border-b border-indigo-100">
+                <div className="bg-white rounded-3xl shadow-lg border border-slate-200 overflow-hidden">
+                  <div className="px-8 py-6 bg-gradient-to-r from-indigo-500 via-purple-500 to-indigo-600">
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 bg-white rounded-xl shadow-sm flex items-center justify-center">
-                          <Users className="w-5 h-5 text-indigo-600" />
+                      <div className="flex items-center gap-4">
+                        <div className="w-14 h-14 bg-white/20 backdrop-blur-sm rounded-2xl flex items-center justify-center ring-4 ring-white/30">
+                          <Users className="w-7 h-7 text-white" />
                         </div>
-                        <div>
-                          <h3 className="text-sm font-bold text-slate-900">Per-Recipient Values</h3>
-                          <p className="text-xs text-slate-500">Different value for each recipient</p>
+                        <div className="flex-1">
+                          <h3 className="text-lg font-bold text-white mb-1">Per-Recipient Values</h3>
+                          <p className="text-sm text-indigo-50">Customize for each individual recipient</p>
                         </div>
                       </div>
+                      <div className="px-4 py-2 bg-white/20 backdrop-blur-sm rounded-xl">
+                        <div className="text-2xl font-bold text-white">{selectedRecords.length}</div>
+                        <div className="text-xs text-indigo-50 font-medium">Recipient{selectedRecords.length !== 1 ? 's' : ''}</div>
+                      </div>
+                    </div>
+                    <div className="mt-4 flex items-center justify-between">
                       {perEmployeeValues.length > 1 && perEmployeeValues[0]?.values.some(v => v.value) && (
                         <button
                           onClick={() => {
@@ -954,10 +1073,10 @@ export default function LetterGenerate() {
                               }))
                             })))
                           }}
-                          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-600 bg-white border border-indigo-200 rounded-lg hover:bg-indigo-50 transition-colors"
+                          className="flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-white/20 backdrop-blur-sm border-2 border-white/30 rounded-xl hover:bg-white/30 transition-all shadow-lg"
                         >
-                          <Copy className="w-3.5 h-3.5" />
-                          Copy first to all
+                          <Copy className="w-4 h-4" />
+                          Copy First Row to All
                         </button>
                       )}
                     </div>
@@ -1016,10 +1135,12 @@ export default function LetterGenerate() {
                                         placeholder="Enter value..."
                                         rows={2}
                                         className={clsx(
-                                          'w-full px-3 py-2 border rounded-lg text-sm transition-all resize-none',
-                                          v.value
-                                            ? 'border-emerald-200 bg-emerald-50/50 focus:ring-2 focus:ring-emerald-500 focus:border-transparent'
-                                            : 'border-slate-200 bg-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent'
+                                          'w-full px-3 py-2 rounded-lg text-sm transition-all resize-none',
+                                          validationAttempted && !v.value?.trim()
+                                            ? 'border-2 border-red-300 bg-red-50 focus:ring-2 focus:ring-red-500 focus:border-red-500'
+                                            : v.value
+                                            ? 'border border-emerald-200 bg-emerald-50/50 focus:ring-2 focus:ring-emerald-500 focus:border-transparent'
+                                            : 'border border-slate-200 bg-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent'
                                         )}
                                       />
                                     ) : inputType === 'date' ? (
@@ -1032,10 +1153,12 @@ export default function LetterGenerate() {
                                           setPerEmployeeValues(newPerEmpValues)
                                         }}
                                         className={clsx(
-                                          'w-full px-3 py-2 border rounded-lg text-sm transition-all',
-                                          v.value
-                                            ? 'border-emerald-200 bg-emerald-50/50 focus:ring-2 focus:ring-emerald-500 focus:border-transparent'
-                                            : 'border-slate-200 bg-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent'
+                                          'w-full px-3 py-2 rounded-lg text-sm transition-all',
+                                          validationAttempted && !v.value?.trim()
+                                            ? 'border-2 border-red-300 bg-red-50 focus:ring-2 focus:ring-red-500 focus:border-red-500'
+                                            : v.value
+                                            ? 'border border-emerald-200 bg-emerald-50/50 focus:ring-2 focus:ring-emerald-500 focus:border-transparent'
+                                            : 'border border-slate-200 bg-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent'
                                         )}
                                       />
                                     ) : (
@@ -1049,10 +1172,12 @@ export default function LetterGenerate() {
                                         }}
                                         placeholder="Enter value..."
                                         className={clsx(
-                                          'w-full px-3 py-2 border rounded-lg text-sm transition-all',
-                                          v.value
-                                            ? 'border-emerald-200 bg-emerald-50/50 focus:ring-2 focus:ring-emerald-500 focus:border-transparent'
-                                            : 'border-slate-200 bg-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent'
+                                          'w-full px-3 py-2 rounded-lg text-sm transition-all',
+                                          validationAttempted && !v.value?.trim()
+                                            ? 'border-2 border-red-300 bg-red-50 focus:ring-2 focus:ring-red-500 focus:border-red-500'
+                                            : v.value
+                                            ? 'border border-emerald-200 bg-emerald-50/50 focus:ring-2 focus:ring-emerald-500 focus:border-transparent'
+                                            : 'border border-slate-200 bg-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent'
                                         )}
                                       />
                                     )}

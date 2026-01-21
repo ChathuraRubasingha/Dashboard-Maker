@@ -445,7 +445,13 @@ export default function QueryBuilder() {
       />
 
       {/* AI SQL Assistant */}
-      <AISQLChat databaseId={databaseId} />
+      <AISQLChat
+        databaseId={databaseId}
+        onQueryResult={(result) => {
+          setQueryResult(result)
+          setIsResultsModalOpen(true)
+        }}
+      />
     </DndContext>
   )
 }

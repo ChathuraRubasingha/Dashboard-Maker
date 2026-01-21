@@ -1567,7 +1567,7 @@ export default function LetterBuilder() {
                   {/* Placeholder List */}
                   {placeholders.length > 0 && (
                     <div className="mt-2 space-y-1.5">
-                      {placeholders.map((placeholder) => {
+                      {placeholders.filter(p => p.name && p.name.trim()).map((placeholder) => {
                         const isManual = placeholder.type === 'manual'
                         const isGlobal = placeholder.scope === 'global' || !placeholder.scope
                         return (
@@ -2630,18 +2630,22 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
                       <button
                         key={`custom-${placeholder.name}`}
                         onClick={() => onSelect(placeholder.name)}
-                        className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-violet-50 transition-colors text-left group"
+                        className="w-full flex items-start gap-3 px-4 py-3 hover:bg-violet-50 transition-colors text-left group"
                       >
-                        <div className="w-7 h-7 rounded-lg bg-violet-100 group-hover:bg-violet-200 flex items-center justify-center transition-colors">
+                        <div className="w-8 h-8 rounded-lg bg-violet-100 group-hover:bg-violet-200 flex items-center justify-center transition-colors flex-shrink-0 mt-0.5">
                           <Sparkles className="w-4 h-4 text-violet-500 group-hover:text-violet-600 transition-colors" />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <span className="text-sm text-gray-700 truncate block group-hover:text-violet-700 transition-colors">{displayName}</span>
-                          <span className="text-xs text-gray-400">{scopeLabel}</span>
+                          <div className="text-sm font-medium text-gray-800 group-hover:text-violet-700 transition-colors leading-tight">
+                            {displayName}
+                          </div>
+                          <div className="flex items-center gap-2 mt-1">
+                            <span className="text-xs text-gray-500">{scopeLabel}</span>
+                            <code className="text-xs text-violet-600 font-mono bg-violet-50 px-1.5 py-0.5 rounded">
+                              @{placeholder.name}
+                            </code>
+                          </div>
                         </div>
-                        <code className="text-xs text-violet-500 font-mono bg-violet-50 px-2 py-0.5 rounded-md flex-shrink-0">
-                          @{placeholder.name}
-                        </code>
                       </button>
                     )
                   })}
@@ -2661,18 +2665,22 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
                       <button
                         key={`library-${placeholder.name}`}
                         onClick={() => onSelect(placeholder.name)}
-                        className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-amber-50 transition-colors text-left group"
+                        className="w-full flex items-start gap-3 px-4 py-3 hover:bg-amber-50 transition-colors text-left group"
                       >
-                        <div className="w-7 h-7 rounded-lg bg-amber-100 group-hover:bg-amber-200 flex items-center justify-center transition-colors">
+                        <div className="w-8 h-8 rounded-lg bg-amber-100 group-hover:bg-amber-200 flex items-center justify-center transition-colors flex-shrink-0 mt-0.5">
                           <Sparkles className="w-4 h-4 text-amber-600 group-hover:text-amber-700 transition-colors" />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <span className="text-sm text-gray-700 truncate block group-hover:text-amber-700 transition-colors">{placeholder.display_name}</span>
-                          <span className="text-xs text-gray-400">{scopeLabel}</span>
+                          <div className="text-sm font-medium text-gray-800 group-hover:text-amber-700 transition-colors leading-tight">
+                            {placeholder.display_name}
+                          </div>
+                          <div className="flex items-center gap-2 mt-1">
+                            <span className="text-xs text-gray-500">{scopeLabel}</span>
+                            <code className="text-xs text-amber-600 font-mono bg-amber-50 px-1.5 py-0.5 rounded">
+                              @{placeholder.name}
+                            </code>
+                          </div>
                         </div>
-                        <code className="text-xs text-amber-600 font-mono bg-amber-50 px-2 py-0.5 rounded-md flex-shrink-0">
-                          @{placeholder.name}
-                        </code>
                       </button>
                     )
                   })}
@@ -2680,32 +2688,52 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
               )}
 
               {/* Database Columns Section */}
-              {Object.entries(groupedColumns).map(([tableName, cols]) => (
-                <div key={tableName}>
-                  <div className="sticky top-0 bg-gradient-to-r from-gray-50 to-slate-50 px-3 py-2 border-b border-gray-100 flex items-center gap-2">
-                    <Table2 className="w-3 h-3 text-gray-400" />
-                    <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider truncate">{tableName}</span>
+              {filtered.length > 0 && (
+                <div>
+                  <div className="sticky top-0 bg-gradient-to-r from-blue-50 to-indigo-50 px-3 py-2 border-b border-blue-100 flex items-center gap-2">
+                    <Database className="w-3 h-3 text-blue-600" />
+                    <span className="text-xs font-semibold text-blue-700 uppercase tracking-wider">Database Fields</span>
+                    <span className="ml-auto text-xs text-blue-500 font-medium">{filtered.length}</span>
                   </div>
-                  {cols.map((col) => {
-                    const TypeIcon = getColumnTypeIcon(col.base_type)
-                    return (
-                      <button
-                        key={`${tableName}-${col.name}`}
-                        onClick={() => onSelect(col.name)}
-                        className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-indigo-50 transition-colors text-left group"
-                      >
-                        <div className="w-7 h-7 rounded-lg bg-gray-100 group-hover:bg-indigo-100 flex items-center justify-center transition-colors">
-                          <TypeIcon className="w-4 h-4 text-gray-500 group-hover:text-indigo-600 transition-colors" />
+                  {Object.entries(groupedColumns).map(([tableName, cols]) => (
+                    <div key={tableName}>
+                      {Object.keys(groupedColumns).length > 1 && (
+                        <div className="px-4 py-1.5 bg-slate-50 border-b border-slate-100">
+                          <div className="flex items-center gap-1.5">
+                            <Table2 className="w-3 h-3 text-slate-400" />
+                            <span className="text-xs font-medium text-slate-600">{tableName}</span>
+                          </div>
                         </div>
-                        <span className="text-sm text-gray-700 truncate flex-1 group-hover:text-indigo-700 transition-colors">{col.display_name}</span>
-                        <code className="text-xs text-indigo-500 font-mono bg-indigo-50 px-2 py-0.5 rounded-md flex-shrink-0">
-                          @{col.name}
-                        </code>
-                      </button>
-                    )
-                  })}
+                      )}
+                      {cols.map((col) => {
+                        const TypeIcon = getColumnTypeIcon(col.base_type)
+                        return (
+                          <button
+                            key={`${tableName}-${col.name}`}
+                            onClick={() => onSelect(col.name)}
+                            className="w-full flex items-start gap-3 px-4 py-3 hover:bg-blue-50 transition-colors text-left group"
+                          >
+                            <div className="w-8 h-8 rounded-lg bg-blue-50 group-hover:bg-blue-100 flex items-center justify-center transition-colors flex-shrink-0 mt-0.5">
+                              <TypeIcon className="w-4 h-4 text-blue-400 group-hover:text-blue-600 transition-colors" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="text-sm font-medium text-gray-800 group-hover:text-blue-700 transition-colors leading-tight">
+                                {col.display_name}
+                              </div>
+                              <div className="flex items-center gap-2 mt-1">
+                                <span className="text-xs text-gray-500">{col.base_type?.split('/').pop() || 'field'}</span>
+                                <code className="text-xs text-blue-600 font-mono bg-blue-50 px-1.5 py-0.5 rounded">
+                                  @{col.name}
+                                </code>
+                              </div>
+                            </div>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
               {hasMore && (
                 <div className="text-xs text-amber-600 text-center py-3 bg-amber-50 border-t border-amber-100 font-medium">
                   Showing first {MAX_DROPDOWN_RESULTS} results. Refine search for more.

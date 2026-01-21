@@ -209,8 +209,17 @@ class LetterService:
 
     async def create_template(self, data: LetterTemplateCreate) -> LetterTemplateResponse:
         """Create a new letter template."""
+        # Fetch column names from data source
+        data_source_type = data.data_source_type.value if data.data_source_type else 'table'
+        column_names = await self._get_column_names(
+            data.database_id,
+            data.table_id,
+            data.visualization_id,
+            data_source_type
+        )
+
         # Detect placeholders in content
-        placeholders = self._detect_placeholders(data.content)
+        placeholders = self._detect_placeholders(data.content, column_names)
 
         # Merge with user-provided placeholders (for type/scope info)
         if data.placeholders:
@@ -263,9 +272,23 @@ class LetterService:
 
         # If content is updated, re-detect placeholders
         if 'content' in update_data:
-            detected = self._detect_placeholders(update_data['content'])
-            # Merge with existing placeholder metadata
-            existing = template.placeholders or []
+            # Fetch column names from data source (use updated values if provided, otherwise existing)
+            data_source_type = (update_data.get('data_source_type') or template.data_source_type or 'table')
+            database_id = update_data.get('database_id') or template.database_id
+            table_id = update_data.get('table_id') or template.table_id
+            visualization_id = update_data.get('visualization_id') or template.visualization_id
+
+            column_names = await self._get_column_names(
+                database_id,
+                table_id,
+                visualization_id,
+                data_source_type
+            )
+
+            detected = self._detect_placeholders(update_data['content'], column_names)
+            # Merge with placeholder metadata from frontend (if provided) or existing DB placeholders
+            # IMPORTANT: Use frontend placeholders if provided, as they have the latest metadata
+            existing = update_data.get('placeholders', template.placeholders) or []
             update_data['placeholders'] = self._merge_placeholders(detected, existing)
 
         # Convert Pydantic models to dicts - handle both Pydantic models and plain dicts
@@ -346,20 +369,36 @@ class LetterService:
 
     # ==================== Placeholder Detection ====================
 
-    def _detect_placeholders(self, content: str) -> List[Dict[str, Any]]:
+    async def _get_column_names(self, database_id: Optional[int], table_id: Optional[int],
+                                 visualization_id: Optional[int], data_source_type: str) -> List[str]:
+        """Fetch column names from table or visualization."""
+        try:
+            if data_source_type == 'visualization' and visualization_id:
+                viz_cols = await self.get_visualization_columns(visualization_id)
+                return [col.name for col in viz_cols.columns] if viz_cols else []
+            elif data_source_type == 'table' and database_id and table_id:
+                table_cols = await self.get_table_columns(database_id, table_id)
+                return [col.name for col in table_cols.columns] if table_cols else []
+        except Exception as e:
+            print(f"Error fetching column names: {e}")
+        return []
+
+    def _detect_placeholders(self, content: str, table_columns: List[str] = None) -> List[Dict[str, Any]]:
         """Detect all placeholders in content."""
         matches = self.PLACEHOLDER_PATTERN.findall(content)
         seen = set()
         placeholders = []
+        table_columns_set = set(table_columns) if table_columns else set()
 
         for match in matches:
             if match not in seen:
                 seen.add(match)
+                is_column = match in table_columns_set
                 placeholders.append({
                     "name": match,
-                    "type": "database",  # Default to database, user can change to manual
-                    "column": match,     # Assume column name matches placeholder
-                    "scope": None,
+                    "type": "database" if is_column else "manual",
+                    "column": match if is_column else None,
+                    "scope": None if is_column else "global",
                 })
 
         return placeholders
@@ -369,7 +408,7 @@ class LetterService:
         detected: List[Dict[str, Any]],
         existing: List[Any]
     ) -> List[Dict[str, Any]]:
-        """Merge detected placeholders with existing metadata."""
+        """Merge detected placeholders with existing metadata, preferring existing."""
         existing_map = {}
         for p in existing:
             if isinstance(p, dict):
@@ -377,16 +416,19 @@ class LetterService:
             elif hasattr(p, 'name'):
                 existing_map[p.name] = p.model_dump() if hasattr(p, 'model_dump') else vars(p)
 
-        merged = []
+        merged = {}
+
+        # First, add all existing placeholders (preserves metadata)
+        for name, p in existing_map.items():
+            merged[name] = p
+
+        # Then add newly detected placeholders (only if not already in existing)
         for d in detected:
             name = d['name']
-            if name in existing_map:
-                # Keep existing metadata (type, scope, etc.)
-                merged.append({**d, **existing_map[name]})
-            else:
-                merged.append(d)
+            if name not in merged:
+                merged[name] = d
 
-        return merged
+        return list(merged.values())
 
     # ==================== Table Columns ====================
 

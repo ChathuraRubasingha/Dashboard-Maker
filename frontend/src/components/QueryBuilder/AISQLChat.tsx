@@ -13,8 +13,6 @@ import {
   ChevronDown,
   ChevronUp,
   Wand2,
-  Table,
-  Download,
 } from 'lucide-react'
 import { aiSqlService, type GenerateSQLResponse } from '../../services/aiSqlService'
 import { metabaseService } from '../../services/metabaseService'
@@ -41,11 +39,13 @@ interface Message {
 interface AISQLChatProps {
   databaseId: number | null
   onSQLGenerated?: (sql: string) => void
+  onQueryResult?: (result: QueryResult) => void
 }
 
 export default function AISQLChat({
   databaseId,
   onSQLGenerated,
+  onQueryResult,
 }: AISQLChatProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [isExpanded, setIsExpanded] = useState(false)
@@ -108,16 +108,21 @@ export default function AISQLChat({
       return result as QueryResult
     },
     onSuccess: (data: QueryResult) => {
-      // Add result message
-      const resultMessage: Message = {
+      setExecutingMessageId(null)
+
+      // Open results in the main modal
+      if (onQueryResult) {
+        onQueryResult(data)
+      }
+
+      // Add success message in chat
+      const successMessage: Message = {
         id: crypto.randomUUID(),
         type: 'result',
-        content: `Query executed successfully. ${data.row_count || data.data?.rows?.length || 0} rows returned.`,
-        result: data,
+        content: `✓ Query executed successfully! ${data.row_count || data.data?.rows?.length || 0} rows returned. Check the results modal to view and save.`,
         timestamp: new Date(),
       }
-      setMessages(prev => [...prev, resultMessage])
-      setExecutingMessageId(null)
+      setMessages(prev => [...prev, successMessage])
     },
     onError: (error: Error) => {
       const errorMessage: Message = {
@@ -180,32 +185,6 @@ export default function AISQLChat({
       e.preventDefault()
       handleSubmit()
     }
-  }
-
-  const handleExportCSV = (result: QueryResult) => {
-    if (!result?.data?.rows || !result?.data?.cols) return
-
-    const headers = result.data.cols.map(col => col.display_name || col.name)
-    const rows = result.data.rows.map(row =>
-      row.map(cell => {
-        if (cell === null || cell === undefined) return ''
-        const str = String(cell)
-        // Escape quotes and wrap in quotes if contains comma
-        if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-          return `"${str.replace(/"/g, '""')}"`
-        }
-        return str
-      }).join(',')
-    )
-
-    const csv = [headers.join(','), ...rows].join('\n')
-    const blob = new Blob([csv], { type: 'text/csv' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `query_result_${new Date().toISOString().slice(0, 10)}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
   }
 
   // Floating button when closed
@@ -350,57 +329,11 @@ export default function AISQLChat({
                 </div>
               </div>
             ) : message.type === 'result' ? (
-              <div className="bg-emerald-50 border border-emerald-200 px-4 py-3 rounded-2xl rounded-bl-md space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-emerald-700">
-                    <Table className="w-4 h-4" />
-                    <p className="text-sm font-medium">{message.content}</p>
-                  </div>
-                  {message.result && (
-                    <button
-                      onClick={() => handleExportCSV(message.result!)}
-                      className="flex items-center gap-1 px-2 py-1 text-xs text-emerald-700 hover:bg-emerald-100 rounded transition-colors"
-                    >
-                      <Download className="w-3 h-3" />
-                      CSV
-                    </button>
-                  )}
+              <div className="bg-emerald-50 border border-emerald-200 px-4 py-3 rounded-2xl rounded-bl-md">
+                <div className="flex items-start gap-2 text-emerald-700">
+                  <Check className="w-5 h-5 mt-0.5 flex-shrink-0" />
+                  <p className="text-sm font-medium">{message.content}</p>
                 </div>
-
-                {/* Results table */}
-                {message.result?.data?.rows && message.result.data.rows.length > 0 && (
-                  <div className="bg-white rounded-lg border border-emerald-200 overflow-hidden">
-                    <div className="overflow-x-auto max-h-[200px] overflow-y-auto">
-                      <table className="w-full text-xs">
-                        <thead className="bg-emerald-100 sticky top-0">
-                          <tr>
-                            {message.result.data.cols.map((col, idx) => (
-                              <th key={idx} className="px-3 py-2 text-left font-medium text-emerald-800 whitespace-nowrap">
-                                {col.display_name || col.name}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {message.result.data.rows.slice(0, 10).map((row, rowIdx) => (
-                            <tr key={rowIdx} className="border-t border-emerald-100 hover:bg-emerald-50">
-                              {row.map((cell, cellIdx) => (
-                                <td key={cellIdx} className="px-3 py-2 text-gray-700 whitespace-nowrap">
-                                  {cell === null ? <span className="text-gray-400 italic">null</span> : String(cell)}
-                                </td>
-                              ))}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                    {message.result.data.rows.length > 10 && (
-                      <div className="px-3 py-2 text-xs text-emerald-600 bg-emerald-50 border-t border-emerald-200">
-                        Showing 10 of {message.result.data.rows.length} rows. Export CSV for full data.
-                      </div>
-                    )}
-                  </div>
-                )}
               </div>
             ) : (
               <div className="bg-gray-100 px-4 py-3 rounded-2xl rounded-bl-md space-y-3">
