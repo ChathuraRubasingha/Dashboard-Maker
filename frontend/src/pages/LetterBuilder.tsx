@@ -562,8 +562,10 @@ export default function LetterBuilder() {
     }
   }, [placeholders, tableColumns])
 
-  // Handle @ key - show dropdown if we have database columns OR custom placeholders
-  const hasAvailablePlaceholders = tableColumns.length > 0 || placeholders.some(p => p.type === 'manual')
+  // Handle @ key - show dropdown if we have database columns OR custom placeholders (template or library)
+  const hasAvailablePlaceholders = tableColumns.length > 0 ||
+                                    customPlaceholderLibrary.length > 0 ||
+                                    placeholders.some(p => p.type === 'manual')
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === '@' && hasAvailablePlaceholders) {
@@ -650,8 +652,10 @@ export default function LetterBuilder() {
 
     if (!placeholders.find((p) => p.name === columnName)) {
       const isColumn = tableColumns.some((c) => c.name === columnName)
-      // Check if it's an existing custom placeholder
+      // Check if it's an existing custom placeholder in template or library
       const existingCustom = placeholders.find((p) => p.name === columnName && p.type === 'manual')
+      const libraryPlaceholder = customPlaceholderLibrary.find((p) => p.name === columnName)
+
       setPlaceholders((prev) => {
         // Double-check to prevent duplicates
         if (prev.find((p) => p.name === columnName)) return prev
@@ -661,13 +665,13 @@ export default function LetterBuilder() {
             name: columnName,
             type: isColumn ? 'database' : 'manual',
             column: isColumn ? columnName : undefined,
-            scope: existingCustom?.scope || (isColumn ? undefined : 'global'),
-            inputType: existingCustom?.inputType,
+            scope: existingCustom?.scope || libraryPlaceholder?.scope || (isColumn ? undefined : 'global'),
+            inputType: existingCustom?.inputType || (libraryPlaceholder?.input_type as any),
           },
         ]
       })
     }
-  }, [placeholders, tableColumns])
+  }, [placeholders, tableColumns, customPlaceholderLibrary])
 
   // Stable callback for side panel insert
   const handleInsertFromSidePanel = useCallback((columnName: string) => {
@@ -2066,17 +2070,23 @@ export default function LetterBuilder() {
                         }
                       }
                     }
-                    // Add placeholder to this template
-                    setPlaceholders([
-                      ...placeholders,
-                      {
-                        name: newManualPlaceholder.name,
-                        type: 'manual',
-                        scope: newManualPlaceholder.scope,
-                        inputType: newManualPlaceholder.inputType,
+                    // Add placeholder to this template (use callback to ensure latest state)
+                    setPlaceholders((prev) => {
+                      // Check if already exists
+                      if (prev.find(p => p.name === newManualPlaceholder.name)) {
+                        return prev
                       }
-                    ])
-                    // Insert into editor
+                      return [
+                        ...prev,
+                        {
+                          name: newManualPlaceholder.name,
+                          type: 'manual' as const,
+                          scope: newManualPlaceholder.scope,
+                          inputType: newManualPlaceholder.inputType,
+                        }
+                      ]
+                    })
+                    // Insert into editor (this will also try to add to placeholders, but will skip if exists)
                     insertPlaceholderInternal(newManualPlaceholder.name, true)
                     // Reset and close
                     setNewManualPlaceholder({ name: '', scope: 'global', inputType: 'text' })
