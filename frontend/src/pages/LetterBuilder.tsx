@@ -187,6 +187,7 @@ export default function LetterBuilder() {
   const [placeholderDropdownPosition, setPlaceholderDropdownPosition] = useState({ x: 0, y: 0 })
   const [placeholderSearchInDropdown, setPlaceholderSearchInDropdown] = useState('')
   const savedSelectionRef = useRef<Range | null>(null)
+  const recentlyInsertedRef = useRef<Set<string>>(new Set()) // Track recently inserted to prevent duplicates
 
   // Drag state
   const [draggedColumn, setDraggedColumn] = useState<TableColumn | null>(null)
@@ -533,7 +534,8 @@ export default function LetterBuilder() {
 
     const newPlaceholders: typeof placeholders = []
     detected.forEach((name) => {
-      if (!placeholders.find((p) => p.name === name)) {
+      // Skip if already exists OR if recently inserted (prevents race condition duplicates)
+      if (!placeholders.find((p) => p.name === name) && !recentlyInsertedRef.current.has(name)) {
         const isColumn = tableColumns.some((c) => c.name === name)
         newPlaceholders.push({
           name,
@@ -545,13 +547,20 @@ export default function LetterBuilder() {
     })
 
     if (newPlaceholders.length > 0) {
-      setPlaceholders((prev) => [...prev, ...newPlaceholders])
+      setPlaceholders((prev) => {
+        // Double-check to prevent duplicates in case of concurrent updates
+        const existingNames = new Set(prev.map(p => p.name))
+        const filtered = newPlaceholders.filter(p => !existingNames.has(p.name))
+        return filtered.length > 0 ? [...prev, ...filtered] : prev
+      })
     }
   }, [placeholders, tableColumns])
 
-  // Handle @ key
+  // Handle @ key - show dropdown if we have database columns OR custom placeholders
+  const hasAvailablePlaceholders = tableColumns.length > 0 || placeholders.some(p => p.type === 'manual')
+
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.key === '@' && tableColumns.length > 0) {
+    if (e.key === '@' && hasAvailablePlaceholders) {
       e.preventDefault()
       const selection = window.getSelection()
       if (selection && selection.rangeCount > 0) {
@@ -569,7 +578,7 @@ export default function LetterBuilder() {
     if (e.key === 'Escape') {
       setShowPlaceholderDropdown(false)
     }
-  }, [tableColumns])
+  }, [hasAvailablePlaceholders])
 
   // Insert placeholder
   const insertPlaceholderInternal = useCallback((columnName: string, fromSidePanel = false) => {
@@ -627,17 +636,30 @@ export default function LetterBuilder() {
     setShowPlaceholderDropdown(false)
     setHasUnsavedChanges(true)
 
+    // Mark as recently inserted to prevent duplicate detection
+    recentlyInsertedRef.current.add(columnName)
+    setTimeout(() => {
+      recentlyInsertedRef.current.delete(columnName)
+    }, 1000) // Clear after 1 second
+
     if (!placeholders.find((p) => p.name === columnName)) {
       const isColumn = tableColumns.some((c) => c.name === columnName)
-      setPlaceholders((prev) => [
-        ...prev,
-        {
-          name: columnName,
-          type: isColumn ? 'database' : 'manual',
-          column: isColumn ? columnName : undefined,
-          scope: isColumn ? undefined : 'global',
-        },
-      ])
+      // Check if it's an existing custom placeholder
+      const existingCustom = placeholders.find((p) => p.name === columnName && p.type === 'manual')
+      setPlaceholders((prev) => {
+        // Double-check to prevent duplicates
+        if (prev.find((p) => p.name === columnName)) return prev
+        return [
+          ...prev,
+          {
+            name: columnName,
+            type: isColumn ? 'database' : 'manual',
+            column: isColumn ? columnName : undefined,
+            scope: existingCustom?.scope || (isColumn ? undefined : 'global'),
+            inputType: existingCustom?.inputType,
+          },
+        ]
+      })
     }
   }, [placeholders, tableColumns])
 
@@ -1833,9 +1855,10 @@ export default function LetterBuilder() {
         </div>
 
         {/* Placeholder Dropdown */}
-        {showPlaceholderDropdown && tableColumns.length > 0 && (
+        {showPlaceholderDropdown && (tableColumns.length > 0 || placeholders.filter(p => p.type === 'manual').length > 0) && (
           <PlaceholderDropdown
             columns={tableColumns}
+            customPlaceholders={placeholders.filter(p => p.type === 'manual')}
             position={placeholderDropdownPosition}
             search={placeholderSearchInDropdown}
             onSearchChange={setPlaceholderSearchInDropdown}
@@ -2327,6 +2350,7 @@ function DroppableEditor({ id, children }: { id: string; children: React.ReactNo
 // Placeholder Dropdown
 const PlaceholderDropdown = memo(function PlaceholderDropdown({
   columns,
+  customPlaceholders = [],
   position,
   search,
   onSearchChange,
@@ -2334,6 +2358,7 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
   onClose,
 }: {
   columns: TableColumn[]
+  customPlaceholders?: LetterPlaceholder[]
   position: { x: number; y: number }
   search: string
   onSearchChange: (value: string) => void
@@ -2348,12 +2373,21 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
     inputRef.current?.focus()
   }, [])
 
-  const { filtered, groupedColumns, hasMore } = useMemo(() => {
+  const { filtered, groupedColumns, filteredCustom, hasMore } = useMemo(() => {
+    const searchLower = search.toLowerCase()
+
+    // Filter custom placeholders
+    const filteredCustomPlaceholders = search
+      ? customPlaceholders.filter(p =>
+          p.name.toLowerCase().includes(searchLower) ||
+          p.name.replace(/_/g, ' ').toLowerCase().includes(searchLower)
+        )
+      : customPlaceholders
+
     if (isLargeDataset && search.length < 2) {
-      return { filtered: [], groupedColumns: {}, hasMore: false }
+      return { filtered: [], groupedColumns: {}, filteredCustom: filteredCustomPlaceholders, hasMore: false }
     }
 
-    const searchLower = search.toLowerCase()
     const allFiltered = search
       ? columns.filter(c =>
           c.display_name.toLowerCase().includes(searchLower) ||
@@ -2372,16 +2406,23 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
       return acc
     }, {} as Record<string, TableColumn[]>)
 
-    return { filtered: filteredCols, groupedColumns: grouped, hasMore }
-  }, [columns, search, isLargeDataset])
+    return { filtered: filteredCols, groupedColumns: grouped, filteredCustom: filteredCustomPlaceholders, hasMore }
+  }, [columns, customPlaceholders, search, isLargeDataset])
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
       onClose()
-    } else if (e.key === 'Enter' && filtered.length > 0) {
-      onSelect(filtered[0].name)
+    } else if (e.key === 'Enter') {
+      // Prioritize custom placeholders, then database columns
+      if (filteredCustom.length > 0) {
+        onSelect(filteredCustom[0].name)
+      } else if (filtered.length > 0) {
+        onSelect(filtered[0].name)
+      }
     }
   }
+
+  const totalResults = filtered.length + filteredCustom.length
 
   return (
     <>
@@ -2408,7 +2449,7 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
           </div>
         </div>
         <div className="max-h-72 overflow-y-auto">
-          {isLargeDataset && search.length < 2 ? (
+          {isLargeDataset && search.length < 2 && filteredCustom.length === 0 ? (
             <div className="text-center py-8">
               <div className="w-12 h-12 rounded-2xl bg-gray-100 flex items-center justify-center mx-auto mb-3">
                 <Search className="w-6 h-6 text-gray-400" />
@@ -2416,10 +2457,43 @@ const PlaceholderDropdown = memo(function PlaceholderDropdown({
               <p className="text-sm font-medium text-gray-600">Type to search</p>
               <p className="text-xs text-gray-400 mt-1">{columns.length.toLocaleString()} fields available</p>
             </div>
-          ) : filtered.length === 0 ? (
+          ) : totalResults === 0 ? (
             <p className="text-sm text-gray-500 text-center py-8">No fields found</p>
           ) : (
             <>
+              {/* Custom Placeholders Section */}
+              {filteredCustom.length > 0 && (
+                <div>
+                  <div className="sticky top-0 bg-gradient-to-r from-violet-50 to-purple-50 px-3 py-2 border-b border-violet-100 flex items-center gap-2">
+                    <Sparkles className="w-3 h-3 text-violet-500" />
+                    <span className="text-xs font-semibold text-violet-600 uppercase tracking-wider">Custom Fields</span>
+                  </div>
+                  {filteredCustom.map((placeholder) => {
+                    const displayName = placeholder.name.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())
+                    const scopeLabel = placeholder.scope === 'per_employee' ? 'Per Record' : 'Global'
+                    return (
+                      <button
+                        key={`custom-${placeholder.name}`}
+                        onClick={() => onSelect(placeholder.name)}
+                        className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-violet-50 transition-colors text-left group"
+                      >
+                        <div className="w-7 h-7 rounded-lg bg-violet-100 group-hover:bg-violet-200 flex items-center justify-center transition-colors">
+                          <Sparkles className="w-4 h-4 text-violet-500 group-hover:text-violet-600 transition-colors" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <span className="text-sm text-gray-700 truncate block group-hover:text-violet-700 transition-colors">{displayName}</span>
+                          <span className="text-xs text-gray-400">{scopeLabel}</span>
+                        </div>
+                        <code className="text-xs text-violet-500 font-mono bg-violet-50 px-2 py-0.5 rounded-md flex-shrink-0">
+                          @{placeholder.name}
+                        </code>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+
+              {/* Database Columns Section */}
               {Object.entries(groupedColumns).map(([tableName, cols]) => (
                 <div key={tableName}>
                   <div className="sticky top-0 bg-gradient-to-r from-gray-50 to-slate-50 px-3 py-2 border-b border-gray-100 flex items-center gap-2">

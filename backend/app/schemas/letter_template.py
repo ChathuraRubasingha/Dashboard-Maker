@@ -85,12 +85,20 @@ class LetterBlock(BaseModel):
     canvasPosition: Optional[CanvasPosition] = None
 
 
+class PlaceholderInputType(str, Enum):
+    """Input type for manual placeholders (UI hint)."""
+    TEXT = "text"
+    DATE = "date"
+    TEXTAREA = "textarea"
+
+
 class Placeholder(BaseModel):
     """A placeholder in the letter content."""
     name: str  # e.g., "emp_name", "joining_date"
     type: PlaceholderType = PlaceholderType.DATABASE
     column: Optional[str] = None  # For database type: actual column name
     scope: Optional[PlaceholderScope] = None  # For manual type: global or per_employee
+    inputType: Optional[PlaceholderInputType] = None  # For manual type: UI input type hint
 
 
 # Request/Response schemas
