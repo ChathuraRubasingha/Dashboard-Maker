@@ -16,15 +16,8 @@ import {
 } from 'lucide-react'
 import { aiSqlService, type GenerateSQLResponse } from '../../services/aiSqlService'
 import { metabaseService } from '../../services/metabaseService'
+import type { QueryResult } from '../../types/queryBuilder'
 import clsx from 'clsx'
-
-interface QueryResult {
-  data: {
-    rows: unknown[][]
-    cols: Array<{ name: string; display_name: string; base_type: string }>
-  }
-  row_count: number
-}
 
 interface Message {
   id: string
@@ -105,7 +98,10 @@ export default function AISQLChat({
   const executeMutation = useMutation({
     mutationFn: async (sql: string) => {
       const result = await metabaseService.executeNativeQuery(databaseId!, sql)
-      return result as QueryResult
+      return {
+        ...result,
+        status: result.status || 'completed'
+      } as QueryResult
     },
     onSuccess: (data: QueryResult) => {
       setExecutingMessageId(null)

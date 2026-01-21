@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/analytics_metadata"
 
     # Metabase Configuration
-    METABASE_URL: str = "http://localhost:3000"
+    METABASE_URL: str = "https://metabase.minchy.ai"
     METABASE_API_KEY: str = ""
     METABASE_EMBEDDING_SECRET_KEY: str = ""
 
