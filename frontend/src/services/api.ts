@@ -1,6 +1,7 @@
 import axios, { AxiosInstance } from 'axios'
 
-const API_BASE_URL = '/api/v1'
+// Use env variable for production, fallback to proxy for development
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
 
 // API Key - in production, this should come from environment variables
 const API_KEY = import.meta.env.VITE_API_KEY || 'your-api-key-change-in-production'

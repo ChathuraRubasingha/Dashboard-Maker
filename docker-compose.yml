@@ -25,6 +25,8 @@ services:
   metabase:
     image: metabase/metabase:latest
     container_name: analytics-metabase
+    env_file:
+      - .env.docker
     environment:
       MB_DB_TYPE: postgres
       MB_DB_DBNAME: metabase
@@ -51,12 +53,10 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: analytics-backend
+    env_file:
+      - .env.docker
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/analytics_metadata
-      METABASE_URL: http://metabase:3000
-      METABASE_API_KEY: ${METABASE_API_KEY:-}
-      METABASE_EMBEDDING_SECRET_KEY: ${METABASE_EMBEDDING_SECRET_KEY:-your-embedding-secret-key}
-      API_KEY: ${API_KEY:-your-api-key-change-in-production}
       CORS_ORIGINS: '["http://localhost:5173","http://localhost:3001","http://frontend:80"]'
     ports:
       - "8000:8000"

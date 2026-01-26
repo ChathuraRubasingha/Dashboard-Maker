@@ -11,16 +11,21 @@ class Settings(BaseSettings):
     # API Key for this application
     API_KEY: str = "your-api-key-change-in-production"
 
+    # JWT Settings (used by production)
+    SECRET_KEY: str = "your-secret-key-change-in-production"
+    ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+
     # Database
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/analytics_metadata"
 
     # Metabase Configuration
-    METABASE_URL: str = "https://metabase.minchy.ai"
+    METABASE_URL: str = "http://localhost:3000"
     METABASE_API_KEY: str = ""
     METABASE_EMBEDDING_SECRET_KEY: str = ""
 
     # Ollama AI Configuration
-    OLLAMA_URL: str = "https://ai-core.minchy.ai"
+    OLLAMA_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "gemma3:12b"
     OLLAMA_AUTH: str = ""  # Base64 encoded credentials for Basic auth
 

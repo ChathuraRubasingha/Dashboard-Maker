@@ -27,7 +27,12 @@
       "Bash(docker compose build:*)",
       "Bash(docker compose:*)",
       "Bash(git add:*)",
-      "Bash(git commit -m \"$\\(cat <<''EOF''\nAdd Letter Builder module with Google Docs-like canvas editor\n\n- Create letter templates with rich text editing \\(font, size, color, alignment\\)\n- Support database-driven placeholders with @ trigger for field insertion\n- Placeholders display as professional [Field Name] format with bold styling\n- Include page settings \\(A4/Letter/Legal, portrait/landscape, margins\\)\n- Add single and bulk letter generation with PDF export\n- Integrate with Metabase databases to fetch all table columns\n\nCo-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>\nEOF\n\\)\")"
+      "Bash(git commit -m \"$\\(cat <<''EOF''\nAdd Letter Builder module with Google Docs-like canvas editor\n\n- Create letter templates with rich text editing \\(font, size, color, alignment\\)\n- Support database-driven placeholders with @ trigger for field insertion\n- Placeholders display as professional [Field Name] format with bold styling\n- Include page settings \\(A4/Letter/Legal, portrait/landscape, margins\\)\n- Add single and bulk letter generation with PDF export\n- Integrate with Metabase databases to fetch all table columns\n\nCo-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>\nEOF\n\\)\")",
+      "Bash(git commit:*)",
+      "Bash(pip show:*)",
+      "Bash(npx eslint:*)",
+      "Bash(grep:*)",
+      "Bash(uvicorn:*)"
     ]
   }
 }

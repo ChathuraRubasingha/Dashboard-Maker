@@ -23,7 +23,7 @@ class MetabaseService:
         """Get authentication headers for Metabase API requests."""
         headers = {"Content-Type": "application/json"}
         if self.api_key:
-            headers["X-API-KEY"] = self.api_key
+            headers["X-API-Key"] = self.api_key
         elif self.session_token:
             headers["X-Metabase-Session"] = self.session_token
         return headers

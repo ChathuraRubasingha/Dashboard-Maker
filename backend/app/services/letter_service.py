@@ -1263,6 +1263,67 @@ class LetterService:
 
         return content
 
+    def _fix_font_family_syntax(self, content: str) -> str:
+        """Fix invalid font-family syntax and add proper fallbacks.
+
+        Fixes issues like:
+        - 'Georgia,;' -> 'Georgia, serif'
+        - 'Arial,;' -> 'Arial, sans-serif'
+        - Adds proper fallbacks for common fonts
+        """
+        import re
+
+        # Font fallback mapping
+        font_fallbacks = {
+            'Georgia': 'Georgia, "Liberation Serif", serif',
+            'Times New Roman': '"Times New Roman", "Liberation Serif", serif',
+            'Times': 'Times, "Liberation Serif", serif',
+            'Arial': 'Arial, "Liberation Sans", sans-serif',
+            'Helvetica': 'Helvetica, "Liberation Sans", sans-serif',
+            'Verdana': 'Verdana, "DejaVu Sans", sans-serif',
+            'Courier New': '"Courier New", "Liberation Mono", monospace',
+            'Courier': 'Courier, "Liberation Mono", monospace',
+        }
+
+        def fix_font_family(match):
+            style_attr = match.group(1)  # Full style attribute content
+
+            # Find font-family declarations
+            font_pattern = re.compile(
+                r'font-family:\s*([^;}"]+?)\s*[;"}]',
+                re.IGNORECASE
+            )
+
+            def replace_font(font_match):
+                font_value = font_match.group(1).strip()
+
+                # Fix invalid syntax like "Georgia,;" or "Arial,;"
+                font_value = re.sub(r',\s*;?\s*$', '', font_value)
+                font_value = re.sub(r',\s*,', ',', font_value)
+
+                # Check if it's a known font without fallback
+                for font_name, fallback in font_fallbacks.items():
+                    if re.match(rf'^["\']?{re.escape(font_name)}["\']?$', font_value, re.IGNORECASE):
+                        return f'font-family: {fallback};'
+
+                # If already has fallback, just clean up
+                if ',' in font_value:
+                    return f'font-family: {font_value};'
+
+                # Single font without fallback - add generic serif/sans-serif
+                # Default to serif for unknown fonts
+                return f'font-family: {font_value}, serif;'
+
+            # Replace all font-family declarations in this style attribute
+            fixed_style = font_pattern.sub(replace_font, style_attr)
+            return f'style="{fixed_style}"'
+
+        # Match all style attributes
+        style_pattern = re.compile(r'style="([^"]*)"', re.IGNORECASE)
+        content = style_pattern.sub(fix_font_family, content)
+
+        return content
+
     def _replace_placeholders(
         self,
         content: str,
@@ -1359,14 +1420,15 @@ class LetterService:
         # This ensures WeasyPrint properly renders font attributes
         final_content = self._convert_font_tags_to_spans(final_content)
 
+        # Clean up invalid font-family syntax and add proper fallbacks
+        final_content = self._fix_font_family_syntax(final_content)
+
         # Debug: Print the content being rendered
         print(f"[PDF DEBUG] ========== START PDF GENERATION ==========")
         print(f"[PDF DEBUG] Content (full): {final_content}")
         print(f"[PDF DEBUG] Style: {style}")
         print(f"[PDF DEBUG] Page settings: {page_settings}")
         print(f"[PDF DEBUG] Header/Footer: {header_footer}")
-        print(f"[PDF DEBUG] Calculated margins (mm): top={top_margin_mm + content_top_offset_mm}, right={right_margin_mm}, bottom={bottom_margin_mm}, left={left_margin_mm}")
-        print(f"[PDF DEBUG] Content top offset (mm): {content_top_offset_mm}")
 
         # Get page size dimensions in mm
         page_size_mm = {
@@ -1398,6 +1460,10 @@ class LetterService:
             content_top_offset = header_footer.get('contentTopOffset', 0)
             content_top_offset_mm = content_top_offset * px_to_mm
 
+        # Debug: Print calculated margins
+        print(f"[PDF DEBUG] Calculated margins (mm): top={top_margin_mm + content_top_offset_mm}, right={right_margin_mm}, bottom={bottom_margin_mm}, left={left_margin_mm}")
+        print(f"[PDF DEBUG] Content top offset (mm): {content_top_offset_mm}")
+
         # Get style settings
         font_size = style.get('fontSize', 14)
         font_family = style.get('fontFamily', 'Arial, sans-serif')
@@ -1423,6 +1489,13 @@ class LetterService:
 <head>
     <meta charset="UTF-8">
     <style>
+        /* Font substitution for common fonts not available in container */
+        /* Map Georgia to Liberation Serif (similar serif font) */
+        @font-face {{
+            font-family: 'Georgia';
+            src: local('Liberation Serif'), local('DejaVu Serif');
+        }}
+
         @page {{
             size: {page_width}mm {page_height}mm;
             margin: 0;

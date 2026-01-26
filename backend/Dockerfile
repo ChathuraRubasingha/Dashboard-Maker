@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y \
     # WeasyPrint dependencies for PDF generation
     libpango-1.0-0 \
     libpangocairo-1.0-0 \
-    libgdk-pixbuf2.0-0 \
+    libgdk-pixbuf-2.0-0 \
     libffi-dev \
     shared-mime-info \
     libcairo2 \
@@ -18,6 +18,9 @@ RUN apt-get update && apt-get install -y \
     gir1.2-pango-1.0 \
     fonts-liberation \
     fonts-dejavu-core \
+    # Common fonts for PDF generation
+    fonts-crosextra-carlito \
+    fonts-crosextra-caladea \
     # pdf2image dependency for PDF to PNG conversion
     poppler-utils \
     && rm -rf /var/lib/apt/lists/*
