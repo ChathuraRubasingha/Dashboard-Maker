@@ -22,6 +22,7 @@ import {
 import clsx from "clsx";
 import { visualizationService } from "../services/visualizationService";
 import { metabaseService } from "../services/metabaseService";
+import { exportService } from "../services/exportService";
 import ChartRenderer from "../components/ChartRenderer";
 import CustomizationPanel from "../components/CustomizationPanel";
 import VisualizationTypePanel from "../components/VisualizationTypePanel";
@@ -56,6 +57,8 @@ export default function VisualizationViewer() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
   const [isFilterLoading, setIsFilterLoading] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
 
   // Fetch visualization
   const {
@@ -248,6 +251,39 @@ export default function VisualizationViewer() {
   const handleDelete = () => {
     setShowDeleteDialog(true);
     setShowMenu(false);
+  };
+
+  // Handle export
+  const handleExport = async (format: 'xlsx' | 'csv') => {
+    if (!visualization) return;
+
+    setIsExporting(true);
+    setShowExportMenu(false);
+    setShowMenu(false);
+
+    try {
+      const result = await exportService.exportAndDownload(
+        visualization.id,
+        visualization.name,
+        {
+          format,
+          columnLabels: localCustomization.custom_labels,
+        }
+      );
+
+      toast.success(
+        'Export complete',
+        `Downloaded ${result.rowCount.toLocaleString()} rows${result.method === 'direct' ? ' (direct database export)' : ''}`
+      );
+    } catch (err) {
+      console.error('Export failed:', err);
+      toast.error(
+        'Export failed',
+        err instanceof Error ? err.message : 'Could not export data'
+      );
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const confirmDelete = () => {
@@ -452,16 +488,41 @@ export default function VisualizationViewer() {
                       )}
                       {copied ? "Copied!" : "Copy Link"}
                     </button>
-                    <button
-                      onClick={() => {
-                        // TODO: Implement export
-                        setShowMenu(false);
-                      }}
-                      className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50"
-                    >
-                      <Download className="w-4 h-4" />
-                      Export Data
-                    </button>
+                    <div className="relative">
+                      <button
+                        onClick={() => setShowExportMenu(!showExportMenu)}
+                        disabled={isExporting}
+                        className="flex items-center justify-between w-full px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                      >
+                        <span className="flex items-center gap-3">
+                          {isExporting ? (
+                            <RefreshCw className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Download className="w-4 h-4" />
+                          )}
+                          {isExporting ? 'Exporting...' : 'Export Data'}
+                        </span>
+                        <ChevronRight className="w-4 h-4 text-gray-400" />
+                      </button>
+                      {showExportMenu && !isExporting && (
+                        <div className="absolute left-full top-0 ml-1 w-40 bg-white rounded-xl shadow-lg border border-gray-200 py-1 z-30">
+                          <button
+                            onClick={() => handleExport('xlsx')}
+                            className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50"
+                          >
+                            <span className="w-4 h-4 text-emerald-600 font-bold text-xs">XLS</span>
+                            Excel (.xlsx)
+                          </button>
+                          <button
+                            onClick={() => handleExport('csv')}
+                            className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50"
+                          >
+                            <span className="w-4 h-4 text-blue-600 font-bold text-xs">CSV</span>
+                            CSV (.csv)
+                          </button>
+                        </div>
+                      )}
+                    </div>
                     <hr className="my-1 border-gray-200" />
                     <button
                       onClick={handleDelete}
