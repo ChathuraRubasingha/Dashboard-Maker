@@ -24,6 +24,7 @@ import { visualizationService } from "../services/visualizationService";
 import { metabaseService } from "../services/metabaseService";
 import ChartRenderer from "../components/ChartRenderer";
 import CustomizationPanel from "../components/CustomizationPanel";
+import VisualizationTypePanel from "../components/VisualizationTypePanel";
 import { DeleteConfirmDialog } from "../components/ui/ConfirmDialog";
 import { useToast } from "../components/ui/Toast";
 import type {
@@ -31,6 +32,7 @@ import type {
   VisualizationCustomization,
   QueryResult,
 } from "../types";
+import { type ColumnFilter, mergeFiltersWithQuery } from "../components/TableFilters";
 
 export default function VisualizationViewer() {
   const { id } = useParams<{ id: string }>();
@@ -52,6 +54,8 @@ export default function VisualizationViewer() {
   const [copied, setCopied] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
+  const [isFilterLoading, setIsFilterLoading] = useState(false);
 
   // Fetch visualization
   const {
@@ -132,6 +136,63 @@ export default function VisualizationViewer() {
       );
     } finally {
       setIsExecuting(false);
+    }
+  }, [visualization]);
+
+  // Handle table filter changes
+  const handleFiltersChange = useCallback(async (filters: ColumnFilter[]) => {
+    if (!visualization) return;
+
+    setIsFilterLoading(true);
+    setExecuteError(null);
+
+    try {
+      let result: QueryResult;
+
+      if (visualization.query_type === "mbql" && visualization.mbql_query) {
+        const storedQuery = visualization.mbql_query as unknown as {
+          database?: number;
+          type?: string;
+          query?: object;
+        };
+
+        // Build the base query structure
+        const baseQuery = storedQuery.database && storedQuery.query
+          ? { database: storedQuery.database, type: "query", query: storedQuery.query }
+          : { database: visualization.database_id!, type: "query", query: visualization.mbql_query };
+
+        // If no filters, execute the base query; otherwise merge filters
+        const queryToExecute = filters.length === 0
+          ? baseQuery
+          : mergeFiltersWithQuery(baseQuery, filters);
+
+        result = await metabaseService.executeQuery({
+          database: queryToExecute.database as number,
+          type: "query",
+          query: queryToExecute.query as any,
+        });
+      } else if (
+        visualization.query_type === "native" &&
+        visualization.native_query
+      ) {
+        // For native queries, filters would need to be applied differently
+        // For now, just re-execute without filters
+        result = await metabaseService.executeNativeQuery(
+          visualization.database_id!,
+          visualization.native_query
+        );
+      } else {
+        throw new Error("Invalid query configuration");
+      }
+
+      setQueryResult(result);
+    } catch (err) {
+      console.error('Filter error:', err);
+      setExecuteError(
+        err instanceof Error ? err.message : "Failed to apply filters"
+      );
+    } finally {
+      setIsFilterLoading(false);
     }
   }, [visualization]);
 
@@ -436,11 +497,21 @@ export default function VisualizationViewer() {
 
       {/* Main Content */}
       <div className="flex-1 flex overflow-hidden">
+        {/* Left Panel - Visualization Type Selector */}
+        <VisualizationTypePanel
+          selectedType={viewType}
+          onTypeChange={handleViewTypeChange}
+          isCollapsed={leftPanelCollapsed}
+          onToggleCollapse={() => setLeftPanelCollapsed(!leftPanelCollapsed)}
+          columnCount={queryResult?.data?.cols?.length}
+          rowCount={queryResult?.row_count}
+        />
+
         {/* Visualization Area */}
-        <div className="flex-1 p-4 lg:p-6 overflow-auto">
+        <div className="flex-1 flex flex-col overflow-hidden p-4 lg:p-6">
           {/* Error Banner */}
           {executeError && (
-            <div className="mb-4 px-4 py-3 bg-red-50 border border-red-200 text-red-700 rounded-xl flex items-center gap-3">
+            <div className="px-4 py-3 bg-red-50 border border-red-200 text-red-700 rounded-xl flex items-center gap-3 mb-4">
               <X className="w-5 h-5 flex-shrink-0" />
               <span className="text-sm">{executeError}</span>
               <button
@@ -452,83 +523,83 @@ export default function VisualizationViewer() {
             </div>
           )}
 
-          {/* View Type Selector */}
-          <div className="mb-4 flex items-center gap-4">
-            <div className="flex items-center gap-1 bg-white rounded-xl p-1 shadow-sm border border-gray-200">
-              {(
-                ["table", "bar", "line", "area", "pie"] as VisualizationType[]
-              ).map((type) => (
-                <button
-                  key={type}
-                  onClick={() => handleViewTypeChange(type)}
-                  className={clsx(
-                    "px-4 py-2 text-sm font-medium rounded-lg transition-all capitalize",
-                    viewType === type
-                      ? "bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-sm"
-                      : "text-gray-600 hover:text-gray-800 hover:bg-gray-100"
-                  )}
-                >
-                  {type}
-                </button>
-              ))}
-            </div>
-
-            {queryResult && (
+          {/* Row Count Badge - only show for charts, table has its own count in pagination */}
+          {queryResult && viewType !== "table" && (
+            <div className="mb-4">
               <span className="text-sm text-gray-500 bg-gray-100 px-3 py-1.5 rounded-lg">
                 {queryResult.row_count} row{queryResult.row_count !== 1 ? "s" : ""}
               </span>
-            )}
-          </div>
+            </div>
+          )}
 
-          {/* Chart/Table Display */}
-          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden h-[calc(100vh-280px)]">
-            {isExecuting ? (
-              <div className="flex flex-col items-center justify-center h-full">
-                <div className="w-12 h-12 border-3 border-emerald-600 border-t-transparent rounded-full animate-spin mb-4" />
-                <span className="text-gray-500">Executing query...</span>
-              </div>
-            ) : queryResult ? (
-              <div className="p-6 h-full flex flex-col">
-                <div className="mb-4">
-                  <h2 className="text-lg font-semibold text-gray-900">
-                    {visualization.name}
-                  </h2>
-                  {visualization.description && (
-                    <p className="text-sm text-gray-500 mt-1">
-                      {visualization.description}
-                    </p>
-                  )}
-                </div>
-                <div className="flex-1 min-h-0">
-                  <ChartRenderer
-                    type={viewType}
-                    data={queryResult}
-                    colors={customColors}
-                    showLegend={localCustomization.show_legend !== false}
-                    showGrid={localCustomization.show_grid !== false}
-                    xAxisLabel={localCustomization.x_axis_label || undefined}
-                    yAxisLabel={localCustomization.y_axis_label || undefined}
-                    customLabels={localCustomization.custom_labels || {}}
-                  />
-                </div>
+          {/* Loading State */}
+          {isExecuting ? (
+            <div className="flex-1 flex flex-col items-center justify-center bg-white rounded-2xl border border-gray-200">
+              <div className="w-12 h-12 border-3 border-emerald-600 border-t-transparent rounded-full animate-spin mb-4" />
+              <span className="text-gray-500">Executing query...</span>
+            </div>
+          ) : queryResult ? (
+            /* Table View - Full data grid with subtle card styling */
+            viewType === "table" ? (
+              <div className="flex-1 flex flex-col overflow-hidden bg-white rounded-2xl border border-gray-200 shadow-sm">
+                <ChartRenderer
+                  type={viewType}
+                  data={queryResult}
+                  colors={customColors}
+                  showLegend={localCustomization.show_legend !== false}
+                  showGrid={localCustomization.show_grid !== false}
+                  xAxisLabel={localCustomization.x_axis_label || undefined}
+                  yAxisLabel={localCustomization.y_axis_label || undefined}
+                  customLabels={localCustomization.custom_labels || {}}
+                  onFiltersChange={handleFiltersChange}
+                  isFilterLoading={isFilterLoading}
+                />
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center h-full text-gray-500">
-                <div className="w-16 h-16 bg-gray-100 rounded-2xl flex items-center justify-center mb-4">
-                  <BarChart3 className="w-8 h-8 text-gray-400" />
+              /* Chart View - Card wrapper with fixed height */
+              <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden h-[calc(100vh-280px)]">
+                <div className="p-6 h-full flex flex-col">
+                  <div className="mb-4">
+                    <h2 className="text-lg font-semibold text-gray-900">
+                      {visualization.name}
+                    </h2>
+                    {visualization.description && (
+                      <p className="text-sm text-gray-500 mt-1">
+                        {visualization.description}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex-1 min-h-0">
+                    <ChartRenderer
+                      type={viewType}
+                      data={queryResult}
+                      colors={customColors}
+                      showLegend={localCustomization.show_legend !== false}
+                      showGrid={localCustomization.show_grid !== false}
+                      xAxisLabel={localCustomization.x_axis_label || undefined}
+                      yAxisLabel={localCustomization.y_axis_label || undefined}
+                      customLabels={localCustomization.custom_labels || {}}
+                    />
+                  </div>
                 </div>
-                <p className="font-medium text-gray-900 mb-2">No data available</p>
-                <p className="text-sm text-gray-500 mb-4">Run the query to see your data</p>
-                <button
-                  onClick={executeQuery}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-medium rounded-xl hover:from-emerald-600 hover:to-teal-700 transition-all shadow-lg shadow-emerald-500/25"
-                >
-                  <RefreshCw className="w-4 h-4" />
-                  Run Query
-                </button>
               </div>
-            )}
-          </div>
+            )
+          ) : (
+            <div className="flex-1 flex flex-col items-center justify-center text-gray-500">
+              <div className="w-16 h-16 bg-gray-100 rounded-2xl flex items-center justify-center mb-4">
+                <BarChart3 className="w-8 h-8 text-gray-400" />
+              </div>
+              <p className="font-medium text-gray-900 mb-2">No data available</p>
+              <p className="text-sm text-gray-500 mb-4">Run the query to see your data</p>
+              <button
+                onClick={executeQuery}
+                className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-medium rounded-xl hover:from-emerald-600 hover:to-teal-700 transition-all shadow-lg shadow-emerald-500/25"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Run Query
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Customization Sidebar */}

@@ -183,7 +183,7 @@ export interface Visualization {
   customization: VisualizationCustomization | null
 }
 
-export type VisualizationType = 'table' | 'bar' | 'line' | 'area' | 'pie' | 'scatter' | 'funnel' | 'gauge'
+export type VisualizationType = 'table' | 'bar' | 'line' | 'area' | 'pie' | 'scatter' | 'radar' | 'funnel' | 'composed'
 
 export interface VisualizationCreate {
   name: string
