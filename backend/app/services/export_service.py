@@ -482,6 +482,40 @@ class ExportService:
 
         return count or 0
 
+    async def execute_query_direct(
+        self,
+        database_id: int,
+        mbql_query: Optional[Dict[str, Any]] = None,
+        native_query: Optional[str] = None,
+    ) -> Optional[List[Dict[str, Any]]]:
+        """
+        Execute query directly against the database and return results as list of dicts.
+        Used by VisualizationService for exports to bypass Metabase's 2000 row limit.
+
+        Args:
+            database_id: Metabase database ID
+            mbql_query: MBQL query (optional)
+            native_query: Native SQL query (optional)
+
+        Returns:
+            List of row dictionaries, or None if failed
+        """
+        try:
+            # Get data as DataFrame
+            df = await self.export_to_dataframe(
+                database_id=database_id,
+                mbql_query=mbql_query,
+                native_query=native_query,
+            )
+
+            # Convert DataFrame to list of dicts
+            # Use to_dict('records') for efficient conversion
+            return df.to_dict('records')
+
+        except Exception as e:
+            print(f"Error in execute_query_direct: {e}")
+            return None
+
     @classmethod
     def cleanup(cls):
         """Cleanup database connections."""

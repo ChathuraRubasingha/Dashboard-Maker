@@ -11,6 +11,7 @@ from app.schemas.visualization import (
     VisualizationCustomizationUpdate,
 )
 from app.services.metabase import MetabaseService
+from app.services.export_service import export_service
 
 
 class VisualizationService:
@@ -194,9 +195,12 @@ class VisualizationService:
         2. Execute stored MBQL query directly
         3. Execute stored native SQL query directly
 
+        When remove_limit=True (for exports), uses direct database connection
+        to bypass Metabase's 2000 row limit.
+
         Args:
             visualization_id: ID of the visualization to execute
-            remove_limit: If True, removes LIMIT clause from query to get all rows (for exports)
+            remove_limit: If True, uses direct DB access for unlimited rows (for exports)
 
         Returns:
             Dict with 'rows' key containing list of row dicts, or None if failed
@@ -206,73 +210,127 @@ class VisualizationService:
             return None
 
         try:
-            metabase = MetabaseService()
-            result = None
+            # For exports (remove_limit=True), use direct database access
+            # This bypasses Metabase's 2000 row limit
+            if remove_limit and visualization.database_id:
+                return await self._execute_direct_db(visualization)
 
-            # Method 1: Execute via Metabase question ID (if linked)
-            if visualization.metabase_question_id:
-                result = await metabase.execute_question(visualization.metabase_question_id)
+            # For regular queries, use Metabase API
+            return await self._execute_via_metabase(visualization, remove_limit)
 
-            # Method 2: Execute stored MBQL query directly (same as Widget Report)
-            elif visualization.query_type == "mbql" and visualization.mbql_query and visualization.database_id:
-                stored_query = visualization.mbql_query
-
-                # Handle different MBQL query formats
-                if isinstance(stored_query, dict):
-                    database_id = stored_query.get("database", visualization.database_id)
-                    query_data = stored_query.get("query", stored_query)
-                else:
-                    database_id = visualization.database_id
-                    query_data = stored_query
-
-                # Remove limit for export if requested
-                if remove_limit and isinstance(query_data, dict):
-                    query_data = self._remove_limit_from_query(query_data)
-
-                # Use longer timeout for exports (5 minutes vs 30 seconds)
-                timeout = 300.0 if remove_limit else 30.0
-                result = await metabase.execute_mbql_query(database_id, query_data, timeout=timeout)
-
-            # Method 3: Execute stored native SQL query directly
-            elif visualization.query_type == "native" and visualization.native_query and visualization.database_id:
-                sql = visualization.native_query
-
-                # Remove LIMIT clause for export if requested
-                if remove_limit:
-                    sql = self._remove_limit_from_sql(sql)
-
-                # Use longer timeout for exports (5 minutes vs 30 seconds)
-                timeout = 300.0 if remove_limit else 30.0
-                result = await metabase.execute_native_query(
-                    visualization.database_id,
-                    sql,
-                    timeout=timeout
-                )
-
-            # No valid data source
-            else:
-                print(f"Visualization {visualization_id} has no valid data source")
-                return None
-
-            # Metabase returns data in format: { "data": { "rows": [...], "cols": [...] } }
-            if not result or "data" not in result:
-                return None
-
-            data = result["data"]
-            cols = data.get("cols", [])
-            rows = data.get("rows", [])
-
-            # Convert rows from arrays to dicts using column names
-            column_names = [col.get("name", f"col_{i}") for i, col in enumerate(cols)]
-            row_dicts = []
-            for row in rows:
-                row_dict = {}
-                for i, value in enumerate(row):
-                    if i < len(column_names):
-                        row_dict[column_names[i]] = value
-                row_dicts.append(row_dict)
-
-            return {"rows": row_dicts}
         except Exception as e:
             print(f"Error executing visualization {visualization_id}: {e}")
             return None
+
+    async def _execute_direct_db(self, visualization: Visualization) -> Optional[Dict[str, Any]]:
+        """
+        Execute visualization query directly against the database.
+        Bypasses Metabase's 2000 row limit for exports.
+        """
+        try:
+            # Get query data
+            mbql_query = None
+            native_query = None
+
+            if visualization.query_type == "mbql" and visualization.mbql_query:
+                mbql_query = visualization.mbql_query
+            elif visualization.query_type == "native" and visualization.native_query:
+                native_query = visualization.native_query
+            else:
+                print(f"Visualization {visualization.id} has no valid query for direct DB access")
+                return None
+
+            # Execute query directly using export_service
+            result = await export_service.execute_query_direct(
+                database_id=visualization.database_id,
+                mbql_query=mbql_query,
+                native_query=native_query,
+            )
+
+            if result is None:
+                return None
+
+            # result is a list of dicts (rows)
+            return {"rows": result}
+
+        except Exception as e:
+            print(f"Error in direct DB execution for viz {visualization.id}: {e}")
+            # Fall back to Metabase if direct DB fails
+            print(f"Falling back to Metabase for viz {visualization.id}")
+            return await self._execute_via_metabase(visualization, remove_limit=True)
+
+    async def _execute_via_metabase(
+        self,
+        visualization: Visualization,
+        remove_limit: bool = False
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Execute visualization query via Metabase API.
+        """
+        metabase = MetabaseService()
+        result = None
+
+        # Method 1: Execute via Metabase question ID (if linked)
+        if visualization.metabase_question_id:
+            result = await metabase.execute_question(visualization.metabase_question_id)
+
+        # Method 2: Execute stored MBQL query directly (same as Widget Report)
+        elif visualization.query_type == "mbql" and visualization.mbql_query and visualization.database_id:
+            stored_query = visualization.mbql_query
+
+            # Handle different MBQL query formats
+            if isinstance(stored_query, dict):
+                database_id = stored_query.get("database", visualization.database_id)
+                query_data = stored_query.get("query", stored_query)
+            else:
+                database_id = visualization.database_id
+                query_data = stored_query
+
+            # Remove limit for export if requested
+            if remove_limit and isinstance(query_data, dict):
+                query_data = self._remove_limit_from_query(query_data)
+
+            # Use longer timeout for exports (5 minutes vs 30 seconds)
+            timeout = 300.0 if remove_limit else 30.0
+            result = await metabase.execute_mbql_query(database_id, query_data, timeout=timeout)
+
+        # Method 3: Execute stored native SQL query directly
+        elif visualization.query_type == "native" and visualization.native_query and visualization.database_id:
+            sql = visualization.native_query
+
+            # Remove LIMIT clause for export if requested
+            if remove_limit:
+                sql = self._remove_limit_from_sql(sql)
+
+            # Use longer timeout for exports (5 minutes vs 30 seconds)
+            timeout = 300.0 if remove_limit else 30.0
+            result = await metabase.execute_native_query(
+                visualization.database_id,
+                sql,
+                timeout=timeout
+            )
+
+        # No valid data source
+        else:
+            print(f"Visualization {visualization.id} has no valid data source")
+            return None
+
+        # Metabase returns data in format: { "data": { "rows": [...], "cols": [...] } }
+        if not result or "data" not in result:
+            return None
+
+        data = result["data"]
+        cols = data.get("cols", [])
+        rows = data.get("rows", [])
+
+        # Convert rows from arrays to dicts using column names
+        column_names = [col.get("name", f"col_{i}") for i, col in enumerate(cols)]
+        row_dicts = []
+        for row in rows:
+            row_dict = {}
+            for i, value in enumerate(row):
+                if i < len(column_names):
+                    row_dict[column_names[i]] = value
+            row_dicts.append(row_dict)
+
+        return {"rows": row_dicts}
