@@ -26,6 +26,9 @@ PyJWT==2.8.0
 openpyxl>=3.1.0
 pandas>=2.0.0
 
+# MySQL driver for direct database access
+pymysql>=1.1.0
+
 # PDF generation
 reportlab>=4.0.0
 weasyprint>=60.0

@@ -161,15 +161,24 @@ class DashboardService:
         """Update multiple cards at once (for layout changes)."""
         updated_cards = []
         for card_data in cards_data:
-            card_id = card_data.pop("id")
+            # Use get() to avoid modifying the original dict
+            card_id = card_data.get("id")
+            if card_id is None:
+                continue
+
             card = await self.get_card(card_id)
             if card and card.dashboard_id == dashboard_id:
                 for field, value in card_data.items():
-                    if hasattr(card, field):
+                    if field != "id" and hasattr(card, field):
                         setattr(card, field, value)
                 updated_cards.append(card)
 
         await self.db.commit()
+
+        # Refresh cards to get updated values and avoid expired state
+        for card in updated_cards:
+            await self.db.refresh(card)
+
         return updated_cards
 
     async def delete_card(self, card_id: int) -> bool:

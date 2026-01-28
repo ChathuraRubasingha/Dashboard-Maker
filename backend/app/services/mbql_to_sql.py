@@ -295,41 +295,41 @@ class MBQLToSQLConverter:
         if operator == "not":
             return f"NOT ({self._build_filter_clause(filter_expr[1])})"
 
-        # Comparison operators
+        # Comparison operators - use _format_value_or_field to handle field refs on right side
         if operator == "=":
             field = self._resolve_field(filter_expr[1])
-            value = self._format_value(filter_expr[2])
+            value = self._format_value_or_field(filter_expr[2])
             return f"{field} = {value}"
 
         if operator == "!=":
             field = self._resolve_field(filter_expr[1])
-            value = self._format_value(filter_expr[2])
+            value = self._format_value_or_field(filter_expr[2])
             return f"{field} != {value}"
 
         if operator == ">":
             field = self._resolve_field(filter_expr[1])
-            value = self._format_value(filter_expr[2])
+            value = self._format_value_or_field(filter_expr[2])
             return f"{field} > {value}"
 
         if operator == "<":
             field = self._resolve_field(filter_expr[1])
-            value = self._format_value(filter_expr[2])
+            value = self._format_value_or_field(filter_expr[2])
             return f"{field} < {value}"
 
         if operator == ">=":
             field = self._resolve_field(filter_expr[1])
-            value = self._format_value(filter_expr[2])
+            value = self._format_value_or_field(filter_expr[2])
             return f"{field} >= {value}"
 
         if operator == "<=":
             field = self._resolve_field(filter_expr[1])
-            value = self._format_value(filter_expr[2])
+            value = self._format_value_or_field(filter_expr[2])
             return f"{field} <= {value}"
 
         if operator == "between":
             field = self._resolve_field(filter_expr[1])
-            min_val = self._format_value(filter_expr[2])
-            max_val = self._format_value(filter_expr[3])
+            min_val = self._format_value_or_field(filter_expr[2])
+            max_val = self._format_value_or_field(filter_expr[3])
             return f"{field} BETWEEN {min_val} AND {max_val}"
 
         if operator == "contains":
@@ -380,6 +380,19 @@ class MBQLToSQLConverter:
         # Fallback
         return "1=1"
 
+    def _is_field_reference(self, value: Any) -> bool:
+        """Check if a value is a field reference."""
+        return (isinstance(value, list) and
+                len(value) >= 2 and
+                value[0] == "field")
+
+    def _format_value_or_field(self, value: Any) -> str:
+        """Format a value for SQL, resolving field references."""
+        # Check if it's a field reference first
+        if self._is_field_reference(value):
+            return self._resolve_field(value)
+        return self._format_value(value)
+
     def _format_value(self, value: Any) -> str:
         """Format a value for SQL."""
         if value is None:
@@ -393,6 +406,9 @@ class MBQLToSQLConverter:
             escaped = value.replace("'", "''")
             return f"'{escaped}'"
         if isinstance(value, list):
+            # Check if it's a field reference
+            if self._is_field_reference(value):
+                return self._resolve_field(value)
             # Handle arrays (e.g., for IN clauses)
             formatted = [self._format_value(v) for v in value]
             return f"({', '.join(formatted)})"

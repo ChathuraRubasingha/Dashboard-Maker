@@ -9,16 +9,27 @@ Features:
 - Streaming for large datasets
 - MBQL to SQL conversion
 - Excel and CSV export
+
+Configuration (in .env):
+- Set DIRECT_DB_{database_id} for each Metabase database ID
+- Example: DIRECT_DB_2=postgresql://user:pass@host:port/dbname
+- Or use DIRECT_DB_CONNECTIONS as JSON: {"2": "postgresql://..."}
 """
 
 import io
+import os
+import json
 import csv
+import logging
 from typing import Dict, Any, Optional, List, AsyncGenerator
 from datetime import datetime
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 
 import pandas as pd
+
+# Setup logger
+logger = logging.getLogger(__name__)
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 from openpyxl import Workbook
@@ -41,9 +52,42 @@ class ExportService:
     def __init__(self):
         self.metabase_service = MetabaseService()
 
+    def _get_connection_from_env(self, database_id: int) -> Optional[str]:
+        """
+        Get database connection string from environment variables.
+
+        Checks in order:
+        1. DIRECT_DB_{database_id} (e.g., DIRECT_DB_2)
+        2. DIRECT_DB_CONNECTIONS JSON dict
+        """
+        # Method 1: Check DIRECT_DB_{id} variable
+        env_key = f"DIRECT_DB_{database_id}"
+        conn_string = os.environ.get(env_key)
+        if conn_string:
+            logger.info(f"[DIRECT_DB] ✅ Found connection config: {env_key}")
+            return conn_string
+
+        # Method 2: Check DIRECT_DB_CONNECTIONS JSON
+        connections_json = os.environ.get("DIRECT_DB_CONNECTIONS")
+        if connections_json:
+            try:
+                connections = json.loads(connections_json)
+                if str(database_id) in connections:
+                    logger.info(f"[DIRECT_DB] ✅ Found connection in DIRECT_DB_CONNECTIONS[{database_id}]")
+                    return connections[str(database_id)]
+            except json.JSONDecodeError:
+                logger.warning(f"[DIRECT_DB] ⚠️ DIRECT_DB_CONNECTIONS is not valid JSON")
+
+        logger.warning(f"[DIRECT_DB] ❌ No connection configured for database_id={database_id}")
+        return None
+
     async def get_database_connection_string(self, database_id: int) -> str:
         """
-        Get database connection string from Metabase.
+        Get database connection string.
+
+        Priority:
+        1. Environment variables (DIRECT_DB_{id} or DIRECT_DB_CONNECTIONS)
+        2. Metabase API (may not work if password is encrypted)
 
         Args:
             database_id: Metabase database ID
@@ -51,7 +95,14 @@ class ExportService:
         Returns:
             SQLAlchemy connection string
         """
-        # Get database details from Metabase
+        # First, check environment variables
+        env_conn = self._get_connection_from_env(database_id)
+        if env_conn:
+            return env_conn
+
+        # Fallback: Get database details from Metabase
+        # Note: This may fail if Metabase doesn't expose passwords
+        print(f"Warning: No DIRECT_DB_{database_id} env var found, trying Metabase API")
         db_info = await self.metabase_service.get_database(database_id)
 
         engine = db_info.get("engine", "").lower()
@@ -163,8 +214,13 @@ class ExportService:
         Execute SQL query synchronously and return DataFrame.
         For small/medium datasets.
         """
+        # Option 2: Use SQLAlchemy execute directly, bypass pandas SQL execution
+        # This is more compatible with pandas 3.0+ / SQLAlchemy 2.0
         with engine.connect() as conn:
-            return pd.read_sql(text(sql), conn)
+            result = conn.execute(text(sql))
+            rows = result.fetchall()
+            columns = list(result.keys())
+            return pd.DataFrame(rows, columns=columns)
 
     def _execute_query_chunks_sync(
         self,
@@ -200,16 +256,25 @@ class ExportService:
         # Get SQL query
         if native_query:
             sql = native_query
+            logger.info(f"[DIRECT_DB] Using native SQL query")
         elif mbql_query:
             sql = await self.mbql_to_sql_with_metadata(mbql_query, database_id)
+            logger.info(f"[DIRECT_DB] Converted MBQL to SQL")
         else:
             raise ValueError("Either mbql_query or native_query must be provided")
 
+        logger.info(f"[DIRECT_DB] SQL Query: {sql[:200]}..." if len(sql) > 200 else f"[DIRECT_DB] SQL Query: {sql}")
+
         # Get connection
         connection_string = await self.get_database_connection_string(database_id)
+        # Log connection string without password
+        safe_conn = connection_string.split('@')[1] if '@' in connection_string else connection_string
+        logger.info(f"[DIRECT_DB] Connecting to: ...@{safe_conn}")
+
         engine = self._get_engine(connection_string, database_id)
 
         # Execute in thread pool
+        logger.info(f"[DIRECT_DB] Executing query...")
         loop = asyncio.get_event_loop()
         df = await loop.run_in_executor(
             self._executor,
@@ -217,6 +282,7 @@ class ExportService:
             engine,
             sql
         )
+        logger.info(f"[DIRECT_DB] Query returned {len(df)} rows")
 
         return df
 
@@ -513,7 +579,9 @@ class ExportService:
             return df.to_dict('records')
 
         except Exception as e:
-            print(f"Error in execute_query_direct: {e}")
+            logger.error(f"[DIRECT_DB] ❌ Error in execute_query_direct: {type(e).__name__}: {e}")
+            import traceback
+            logger.error(f"[DIRECT_DB] Traceback: {traceback.format_exc()}")
             return None
 
     @classmethod

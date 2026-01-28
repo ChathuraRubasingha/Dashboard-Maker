@@ -1,5 +1,12 @@
 import { create } from 'zustand'
-import type { Dashboard, DashboardCard, GridLayout } from '../types'
+import type { Dashboard, DashboardCard, GridLayout, Visualization } from '../types'
+
+export interface GridPosition {
+  x: number
+  y: number
+  w: number
+  h: number
+}
 
 interface DashboardState {
   // Current dashboard
@@ -14,6 +21,11 @@ interface DashboardState {
   // Filter state
   activeFilters: { [filterId: number]: unknown }
 
+  // Drag-drop state
+  isDragging: boolean
+  draggedVisualization: Visualization | null
+  rightPanelCollapsed: boolean
+
   // Actions
   setCurrentDashboard: (dashboard: Dashboard | null) => void
   setEditing: (editing: boolean) => void
@@ -26,8 +38,13 @@ interface DashboardState {
 
   // Card actions
   addCard: (card: DashboardCard) => void
+  addCardFromDrop: (card: DashboardCard, position: GridPosition) => void
   updateCard: (cardId: number, updates: Partial<DashboardCard>) => void
   removeCard: (cardId: number) => void
+
+  // Drag-drop actions
+  setDragging: (isDragging: boolean, visualization?: Visualization | null) => void
+  setRightPanelCollapsed: (collapsed: boolean) => void
 
   // Filter actions
   setActiveFilter: (filterId: number, value: unknown) => void
@@ -44,6 +61,9 @@ const initialState = {
   layouts: {},
   currentBreakpoint: 'lg',
   activeFilters: {},
+  isDragging: false,
+  draggedVisualization: null,
+  rightPanelCollapsed: false,
 }
 
 export const useDashboardStore = create<DashboardState>((set, get) => ({
@@ -148,6 +168,47 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
     })
   },
 
+  addCardFromDrop: (card, position) => {
+    const { currentDashboard, layouts } = get()
+    if (!currentDashboard) return
+
+    // Update card with drop position
+    const positionedCard = {
+      ...card,
+      position_x: position.x,
+      position_y: position.y,
+      width: position.w,
+      height: position.h,
+    }
+
+    const newLayout: GridLayout = {
+      i: String(card.id),
+      x: position.x,
+      y: position.y,
+      w: position.w,
+      h: position.h,
+      minW: 2,
+      minH: 2,
+    }
+
+    // Add to all breakpoints with responsive adjustments
+    const updatedLayouts = {
+      lg: [...(layouts.lg || []), newLayout],
+      md: [...(layouts.md || []), { ...newLayout, w: Math.min(newLayout.w, 10), x: Math.min(newLayout.x, 10 - Math.min(newLayout.w, 10)) }],
+      sm: [...(layouts.sm || []), { ...newLayout, w: Math.min(newLayout.w, 6), x: 0 }],
+      xs: [...(layouts.xs || []), { ...newLayout, w: Math.min(newLayout.w, 4), x: 0 }],
+    }
+
+    set({
+      currentDashboard: {
+        ...currentDashboard,
+        cards: [...currentDashboard.cards, positionedCard],
+      },
+      layouts: updatedLayouts,
+      hasUnsavedChanges: true,
+    })
+  },
+
   updateCard: (cardId, updates) => {
     const { currentDashboard } = get()
     if (!currentDashboard) return
@@ -191,6 +252,12 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
   },
 
   clearFilters: () => set({ activeFilters: {} }),
+
+  // Drag-drop actions
+  setDragging: (isDragging, visualization = null) =>
+    set({ isDragging, draggedVisualization: visualization }),
+
+  setRightPanelCollapsed: (collapsed) => set({ rightPanelCollapsed: collapsed }),
 
   reset: () => set(initialState),
 }))

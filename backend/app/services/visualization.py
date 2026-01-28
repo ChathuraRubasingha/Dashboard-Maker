@@ -2,8 +2,13 @@ from typing import List, Optional, Dict, Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
+import logging
 
 from app.models.visualization import Visualization, VisualizationCustomization
+
+# Setup logger for export tracking
+logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO)
 from app.schemas.visualization import (
     VisualizationCreate,
     VisualizationUpdate,
@@ -195,12 +200,14 @@ class VisualizationService:
         2. Execute stored MBQL query directly
         3. Execute stored native SQL query directly
 
-        When remove_limit=True (for exports), uses direct database connection
-        to bypass Metabase's 2000 row limit.
+        Smart export logic (when remove_limit=True):
+        - First tries Metabase API
+        - If result has exactly 2000 rows (Metabase limit), switches to direct DB
+        - This allows small exports to work without extra config
 
         Args:
             visualization_id: ID of the visualization to execute
-            remove_limit: If True, uses direct DB access for unlimited rows (for exports)
+            remove_limit: If True, may use direct DB if data exceeds 2000 rows
 
         Returns:
             Dict with 'rows' key containing list of row dicts, or None if failed
@@ -210,13 +217,41 @@ class VisualizationService:
             return None
 
         try:
-            # For exports (remove_limit=True), use direct database access
-            # This bypasses Metabase's 2000 row limit
-            if remove_limit and visualization.database_id:
-                return await self._execute_direct_db(visualization)
+            # For exports (remove_limit=True), use smart logic:
+            # 1. Try Metabase first
+            # 2. If result has exactly 2000 rows (truncated), try direct DB
+            if remove_limit:
+                # First try Metabase
+                result = await self._execute_via_metabase(visualization, remove_limit=True)
 
-            # For regular queries, use Metabase API
-            return await self._execute_via_metabase(visualization, remove_limit)
+                if result and "rows" in result:
+                    row_count = len(result["rows"])
+                    logger.info(f"[EXPORT] Metabase returned {row_count} rows for visualization {visualization_id}")
+
+                    # If exactly 2000 rows, likely truncated - try direct DB
+                    if row_count == 2000 and visualization.database_id:
+                        logger.info(f"[EXPORT] ⚠️  DETECTED 2000 rows (Metabase limit) - SWITCHING TO DIRECT DB for viz {visualization_id}")
+                        logger.info(f"[EXPORT] Database ID: {visualization.database_id}")
+                        direct_result = await self._execute_direct_db(visualization)
+                        if direct_result and "rows" in direct_result:
+                            logger.info(f"[EXPORT] ✅ DIRECT DB SUCCESS - returned {len(direct_result['rows'])} rows (unlimited)")
+                            return direct_result
+                        # If direct DB fails, return Metabase result
+                        logger.warning(f"[EXPORT] ❌ Direct DB failed, using Metabase result (TRUNCATED to 2000 rows)")
+                    else:
+                        logger.info(f"[EXPORT] ✅ Using Metabase result ({row_count} rows - no truncation)")
+
+                    return result
+
+                # If Metabase fails, try direct DB as fallback
+                if visualization.database_id:
+                    logger.info(f"[EXPORT] Metabase query failed, trying direct DB as fallback for viz {visualization_id}")
+                    return await self._execute_direct_db(visualization)
+
+                return result
+
+            # For regular queries (not export), just use Metabase API
+            return await self._execute_via_metabase(visualization, remove_limit=False)
 
         except Exception as e:
             print(f"Error executing visualization {visualization_id}: {e}")

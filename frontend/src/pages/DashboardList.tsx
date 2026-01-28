@@ -1,23 +1,31 @@
-import { useState } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Plus,
   Search,
+  LayoutDashboard,
   MoreVertical,
   Trash2,
-  Copy,
   Archive,
+  Copy,
   Share2,
-  LayoutDashboard,
-  Calendar,
   Layers,
   Globe,
   Lock,
   X,
-  Filter,
   Grid3X3,
   List,
+  Edit3,
+  Sparkles,
+  TrendingUp,
+  BarChart3,
+  PieChart,
+  Activity,
+  SlidersHorizontal,
+  ChevronDown,
+  Clock,
+  Calendar,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { dashboardService } from '../services/dashboardService'
@@ -26,13 +34,12 @@ import { useToast } from '../components/ui/Toast'
 import type { Dashboard } from '../types'
 
 type ViewMode = 'grid' | 'list'
-type SortOption = 'updated' | 'created' | 'name'
+type SortOption = 'updated' | 'created' | 'name' | 'cards'
 
 export default function DashboardList() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const toast = useToast()
-
   const [searchQuery, setSearchQuery] = useState('')
   const [showArchived, setShowArchived] = useState(false)
   const [menuOpenId, setMenuOpenId] = useState<number | null>(null)
@@ -41,11 +48,23 @@ export default function DashboardList() {
   const [newDashboardDesc, setNewDashboardDesc] = useState('')
   const [viewMode, setViewMode] = useState<ViewMode>('grid')
   const [sortBy, setSortBy] = useState<SortOption>('updated')
-  const [showFilters, setShowFilters] = useState(false)
+  const [showSortDropdown, setShowSortDropdown] = useState(false)
+  const sortDropdownRef = useRef<HTMLDivElement>(null)
 
   // Delete confirmation state
   const [deleteTarget, setDeleteTarget] = useState<Dashboard | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
+
+  // Close sort dropdown on outside click
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (sortDropdownRef.current && !sortDropdownRef.current.contains(e.target as Node)) {
+        setShowSortDropdown(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
 
   const { data: dashboards = [], isLoading } = useQuery({
     queryKey: ['dashboards', showArchived],
@@ -56,8 +75,11 @@ export default function DashboardList() {
     mutationFn: dashboardService.create,
     onSuccess: (dashboard) => {
       queryClient.invalidateQueries({ queryKey: ['dashboards'] })
+      setIsCreating(false)
+      setNewDashboardName('')
+      setNewDashboardDesc('')
       toast.success('Dashboard created', 'Your new dashboard is ready')
-      navigate(`/dashboards/${dashboard.id}`)
+      navigate(`/dashboards/${dashboard.id}?edit=true`)
     },
     onError: () => {
       toast.error('Failed to create dashboard', 'Please try again')
@@ -79,8 +101,8 @@ export default function DashboardList() {
   })
 
   const archiveMutation = useMutation({
-    mutationFn: ({ id, archived }: { id: number; archived: boolean }) =>
-      dashboardService.update(id, { is_archived: archived }),
+    mutationFn: (variables: { id: number; archived: boolean }) =>
+      dashboardService.update(variables.id, { is_archived: variables.archived }),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['dashboards'] })
       toast.success(
@@ -90,6 +112,26 @@ export default function DashboardList() {
     },
     onError: () => {
       toast.error('Failed to update dashboard', 'Please try again')
+    },
+  })
+
+  const duplicateMutation = useMutation({
+    mutationFn: async (dashboard: Dashboard) => {
+      const newDashboard = await dashboardService.create({
+        name: `${dashboard.name} (Copy)`,
+        description: dashboard.description || undefined,
+        layout_config: dashboard.layout_config,
+        theme: dashboard.theme,
+        background_color: dashboard.background_color,
+      })
+      return newDashboard
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['dashboards'] })
+      toast.success('Dashboard duplicated', 'A copy has been created')
+    },
+    onError: () => {
+      toast.error('Failed to duplicate', 'Please try again')
     },
   })
 
@@ -105,198 +147,236 @@ export default function DashboardList() {
     }
   }
 
-  // Filter and sort dashboards
-  const filteredDashboards = dashboards
-    .filter((d) => d.name.toLowerCase().includes(searchQuery.toLowerCase()))
-    .sort((a, b) => {
-      switch (sortBy) {
-        case 'name':
-          return a.name.localeCompare(b.name)
-        case 'created':
-          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-        case 'updated':
-        default:
-          return new Date(b.updated_at || b.created_at).getTime() - new Date(a.updated_at || a.created_at).getTime()
-      }
-    })
-
   const handleCreate = () => {
-    if (newDashboardName.trim()) {
-      createMutation.mutate({
-        name: newDashboardName.trim(),
-        description: newDashboardDesc.trim() || undefined,
-      })
-      setIsCreating(false)
-      setNewDashboardName('')
-      setNewDashboardDesc('')
-    }
+    if (!newDashboardName.trim()) return
+    createMutation.mutate({
+      name: newDashboardName.trim(),
+      description: newDashboardDesc.trim() || undefined,
+    })
   }
 
-  const activeDashboards = filteredDashboards.filter(d => !d.is_archived)
-  const archivedDashboards = filteredDashboards.filter(d => d.is_archived)
+  // Filter and sort dashboards
+  const filteredDashboards = dashboards.filter((d) => {
+    const matchesSearch =
+      d.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      d.description?.toLowerCase().includes(searchQuery.toLowerCase())
+    return matchesSearch
+  })
+
+  const sortedDashboards = [...filteredDashboards].sort((a, b) => {
+    switch (sortBy) {
+      case 'name':
+        return a.name.localeCompare(b.name)
+      case 'created':
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      case 'cards':
+        return b.cards.length - a.cards.length
+      case 'updated':
+      default:
+        return new Date(b.updated_at || b.created_at).getTime() - new Date(a.updated_at || a.created_at).getTime()
+    }
+  })
+
+  const activeDashboards = sortedDashboards.filter((d) => !d.is_archived)
+  const archivedDashboards = sortedDashboards.filter((d) => d.is_archived)
+
+  const sortOptions = [
+    { value: 'updated', label: 'Last modified', icon: Clock },
+    { value: 'created', label: 'Date created', icon: Calendar },
+    { value: 'name', label: 'Name', icon: LayoutDashboard },
+    { value: 'cards', label: 'Card count', icon: Layers },
+  ]
 
   return (
-    <div className="min-h-screen">
-      {/* Hero Header */}
-      <div className="bg-gradient-to-br from-[#007499] via-[#01A2BF] to-[#01BBC8] -mx-4 -mt-4 lg:-mx-6 lg:-mt-6 px-4 lg:px-6 pt-8 pb-12 mb-8">
-        <div className="max-w-7xl mx-auto">
-          <div className="flex items-start justify-between">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-50">
+      {/* Hero Section - Light mint theme */}
+      <div className="relative overflow-hidden bg-gradient-to-br from-white via-teal-50/40 to-emerald-50/30 border-b border-slate-200">
+        <div className="absolute inset-0">
+          <div className="absolute top-0 left-1/4 w-96 h-96 bg-teal-300/15 rounded-full blur-3xl" />
+          <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-emerald-300/10 rounded-full blur-3xl" />
+        </div>
+
+        <div className="relative max-w-7xl mx-auto px-6 py-12">
+          <div className="flex items-center justify-between">
             <div>
-              <div className="flex items-center gap-3 mb-2">
-                <div className="p-2 bg-white/20 rounded-lg backdrop-blur-sm">
+              <div className="flex items-center gap-3 mb-3">
+                <div className="p-2.5 bg-gradient-to-br from-teal-400 to-emerald-400 rounded-xl shadow-lg shadow-teal-500/20">
                   <LayoutDashboard className="w-6 h-6 text-white" />
                 </div>
-                <h1 className="text-3xl font-bold text-white">Dashboards</h1>
+                <h1 className="text-3xl font-bold text-slate-900">Dashboards</h1>
               </div>
-              <p className="text-white/80 max-w-xl">
-                Create interactive dashboards to monitor your key metrics and KPIs in real-time
+              <p className="text-slate-600 text-lg max-w-xl">
+                Create, organize and share interactive dashboards with real-time data visualizations
               </p>
             </div>
+
             <button
               onClick={() => setIsCreating(true)}
-              className="flex items-center gap-2 px-5 py-2.5 bg-white text-[#007499] font-semibold rounded-xl hover:bg-teal-50 transition-all shadow-lg hover:shadow-xl"
+              className="flex items-center gap-2.5 px-6 py-3 bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 text-white font-semibold rounded-xl shadow-lg shadow-teal-500/25 hover:shadow-teal-500/40 transition-all duration-200 hover:scale-[1.02]"
             >
               <Plus className="w-5 h-5" />
               New Dashboard
             </button>
           </div>
 
-          {/* Stats */}
-          <div className="grid grid-cols-3 gap-4 mt-8 max-w-lg">
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl px-4 py-3">
-              <div className="text-2xl font-bold text-white">{dashboards.length}</div>
-              <div className="text-white/70 text-sm">Total</div>
-            </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl px-4 py-3">
-              <div className="text-2xl font-bold text-white">{dashboards.filter(d => d.is_public).length}</div>
-              <div className="text-white/70 text-sm">Public</div>
-            </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl px-4 py-3">
-              <div className="text-2xl font-bold text-white">{dashboards.filter(d => d.is_archived).length}</div>
-              <div className="text-white/70 text-sm">Archived</div>
-            </div>
+          {/* Stats Row */}
+          <div className="grid grid-cols-4 gap-4 mt-8">
+            {[
+              { label: 'Total Dashboards', value: dashboards.length, icon: LayoutDashboard, color: 'teal' },
+              { label: 'Active', value: activeDashboards.length, icon: Activity, color: 'emerald' },
+              { label: 'Total Cards', value: dashboards.reduce((sum, d) => sum + d.cards.length, 0), icon: Layers, color: 'violet' },
+              { label: 'Public', value: dashboards.filter(d => d.is_public).length, icon: Globe, color: 'amber' },
+            ].map((stat) => (
+              <div
+                key={stat.label}
+                className="bg-white/80 backdrop-blur-sm border border-slate-200 rounded-xl p-4 hover:bg-white hover:shadow-md transition-all"
+              >
+                <div className="flex items-center gap-3">
+                  <div className={clsx(
+                    'p-2 rounded-lg',
+                    stat.color === 'teal' && 'bg-teal-100 text-teal-600',
+                    stat.color === 'emerald' && 'bg-emerald-100 text-emerald-600',
+                    stat.color === 'violet' && 'bg-violet-100 text-violet-600',
+                    stat.color === 'amber' && 'bg-amber-100 text-amber-600',
+                  )}>
+                    <stat.icon className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-2xl font-bold text-slate-900">{stat.value}</p>
+                    <p className="text-xs text-slate-500">{stat.label}</p>
+                  </div>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       </div>
 
-      {/* Search and Controls */}
-      <div className="max-w-7xl mx-auto">
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 mb-6 -mt-16 relative z-10">
-          <div className="flex items-center gap-4">
-            {/* Search */}
-            <div className="relative flex-1">
-              <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-              <input
-                type="text"
-                placeholder="Search dashboards by name..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-12 pr-4 py-3 bg-gray-50 border-0 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#01BBC8] text-gray-900 placeholder-gray-500"
-              />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 hover:bg-gray-200 rounded-full"
-                >
-                  <X className="w-4 h-4 text-gray-500" />
-                </button>
+      {/* Main Content */}
+      <div className="max-w-7xl mx-auto px-6 py-8">
+        {/* Toolbar */}
+        <div className="flex items-center justify-between gap-4 mb-6">
+          {/* Search */}
+          <div className="relative flex-1 max-w-md">
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search dashboards..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-12 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all shadow-sm"
+            />
+          </div>
+
+          {/* Controls */}
+          <div className="flex items-center gap-3">
+            {/* Sort Dropdown */}
+            <div className="relative" ref={sortDropdownRef}>
+              <button
+                onClick={() => setShowSortDropdown(!showSortDropdown)}
+                className="flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors shadow-sm"
+              >
+                <SlidersHorizontal className="w-4 h-4 text-slate-400" />
+                <span>{sortOptions.find(o => o.value === sortBy)?.label}</span>
+                <ChevronDown className={clsx('w-4 h-4 text-slate-400 transition-transform', showSortDropdown && 'rotate-180')} />
+              </button>
+
+              {showSortDropdown && (
+                <div className="absolute right-0 top-full mt-2 w-48 bg-white border border-slate-200 rounded-xl shadow-xl py-1 z-50">
+                  {sortOptions.map((option) => (
+                    <button
+                      key={option.value}
+                      onClick={() => {
+                        setSortBy(option.value as SortOption)
+                        setShowSortDropdown(false)
+                      }}
+                      className={clsx(
+                        'flex items-center gap-3 w-full px-4 py-2.5 text-sm transition-colors',
+                        sortBy === option.value
+                          ? 'bg-teal-50 text-teal-700'
+                          : 'text-slate-600 hover:bg-slate-50'
+                      )}
+                    >
+                      <option.icon className="w-4 h-4" />
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
 
-            {/* Filters Toggle */}
-            <button
-              onClick={() => setShowFilters(!showFilters)}
-              className={clsx(
-                'flex items-center gap-2 px-4 py-3 rounded-xl border transition-all',
-                showFilters
-                  ? 'bg-teal-50 border-[#01BBC8]/30 text-[#007499]'
-                  : 'bg-gray-50 border-transparent text-gray-600 hover:bg-gray-100'
-              )}
-            >
-              <Filter className="w-5 h-5" />
-              <span className="hidden sm:inline">Filters</span>
-            </button>
-
-            {/* Sort */}
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
-              className="px-4 py-3 bg-gray-50 border-0 rounded-xl text-gray-600 focus:outline-none focus:ring-2 focus:ring-[#01BBC8] cursor-pointer"
-            >
-              <option value="updated">Recently Updated</option>
-              <option value="created">Recently Created</option>
-              <option value="name">Name (A-Z)</option>
-            </select>
-
             {/* View Toggle */}
-            <div className="flex items-center bg-gray-100 rounded-xl p-1">
+            <div className="flex items-center bg-white border border-slate-200 rounded-xl p-1 shadow-sm">
               <button
                 onClick={() => setViewMode('grid')}
                 className={clsx(
                   'p-2 rounded-lg transition-all',
-                  viewMode === 'grid' ? 'bg-white shadow-sm text-[#01BBC8]' : 'text-gray-500 hover:text-gray-700'
+                  viewMode === 'grid'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-slate-600'
                 )}
               >
-                <Grid3X3 className="w-5 h-5" />
+                <Grid3X3 className="w-4 h-4" />
               </button>
               <button
                 onClick={() => setViewMode('list')}
                 className={clsx(
                   'p-2 rounded-lg transition-all',
-                  viewMode === 'list' ? 'bg-white shadow-sm text-[#01BBC8]' : 'text-gray-500 hover:text-gray-700'
+                  viewMode === 'list'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-slate-600'
                 )}
               >
-                <List className="w-5 h-5" />
+                <List className="w-4 h-4" />
               </button>
             </div>
-          </div>
 
-          {/* Extended Filters */}
-          {showFilters && (
-            <div className="flex items-center gap-4 mt-4 pt-4 border-t border-gray-100">
-              <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={showArchived}
-                  onChange={(e) => setShowArchived(e.target.checked)}
-                  className="w-4 h-4 rounded border-gray-300 text-[#01BBC8] focus:ring-[#01BBC8]"
-                />
-                Show archived dashboards
-              </label>
-            </div>
-          )}
+            {/* Archive Toggle */}
+            <button
+              onClick={() => setShowArchived(!showArchived)}
+              className={clsx(
+                'flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all shadow-sm',
+                showArchived
+                  ? 'bg-amber-100 text-amber-700 border border-amber-200'
+                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              )}
+            >
+              <Archive className="w-4 h-4" />
+              {showArchived ? 'Showing Archived' : 'Show Archived'}
+            </button>
+          </div>
         </div>
-
-        {/* Results Count */}
-        {searchQuery && (
-          <div className="mb-4 text-sm text-gray-500">
-            Found {filteredDashboards.length} dashboard{filteredDashboards.length !== 1 ? 's' : ''} matching "{searchQuery}"
-          </div>
-        )}
 
         {/* Dashboard Grid/List */}
         {isLoading ? (
-          <div className="flex flex-col items-center justify-center py-24">
-            <div className="w-12 h-12 border-3 border-[#01BBC8] border-t-transparent rounded-full animate-spin" />
-            <p className="mt-4 text-gray-500">Loading dashboards...</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {[...Array(6)].map((_, i) => (
+              <div key={i} className="bg-white rounded-2xl border border-slate-200 overflow-hidden animate-pulse">
+                <div className="h-40 bg-slate-100" />
+                <div className="p-5">
+                  <div className="h-5 bg-slate-100 rounded-lg w-3/4 mb-3" />
+                  <div className="h-4 bg-slate-100 rounded-lg w-1/2" />
+                </div>
+              </div>
+            ))}
           </div>
         ) : filteredDashboards.length === 0 ? (
-          <div className="text-center py-16 bg-white rounded-2xl border border-gray-200">
-            <div className="w-20 h-20 bg-linear-to-br from-[#01BBC8]/20 to-[#007499]/20 rounded-2xl flex items-center justify-center mx-auto mb-6">
-              <LayoutDashboard className="w-10 h-10 text-[#01BBC8]" />
+          <div className="flex flex-col items-center justify-center py-20">
+            <div className="w-24 h-24 bg-gradient-to-br from-slate-100 to-slate-200 rounded-3xl flex items-center justify-center mb-6">
+              <LayoutDashboard className="w-12 h-12 text-slate-400" />
             </div>
-            <h3 className="text-xl font-semibold text-gray-900 mb-2">
+            <h3 className="text-xl font-semibold text-slate-900 mb-2">
               {searchQuery ? 'No dashboards found' : 'No dashboards yet'}
             </h3>
-            <p className="text-gray-500 mb-6 max-w-md mx-auto">
+            <p className="text-slate-500 mb-6 text-center max-w-md">
               {searchQuery
                 ? `No dashboards match "${searchQuery}". Try a different search term.`
-                : 'Create your first dashboard to start visualizing your data and tracking metrics.'}
+                : 'Create your first dashboard to start visualizing your data.'}
             </p>
             {!searchQuery && (
               <button
                 onClick={() => setIsCreating(true)}
-                className="inline-flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-[#01BBC8] to-[#007499] text-white font-semibold rounded-xl hover:from-[#01A2BF] hover:to-[#006080] transition-colors"
+                className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-teal-500 to-emerald-500 text-white font-semibold rounded-xl shadow-lg shadow-teal-500/25 hover:shadow-teal-500/40 transition-all"
               >
                 <Plus className="w-5 h-5" />
                 Create Your First Dashboard
@@ -308,12 +388,9 @@ export default function DashboardList() {
             {/* Active Dashboards */}
             {activeDashboards.length > 0 && (
               <div>
-                <h2 className="text-lg font-semibold text-gray-900 mb-4">
-                  Active Dashboards ({activeDashboards.length})
-                </h2>
                 <div className={clsx(
                   viewMode === 'grid'
-                    ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5'
+                    ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6'
                     : 'space-y-3'
                 )}>
                   {activeDashboards.map((dashboard) => (
@@ -328,6 +405,10 @@ export default function DashboardList() {
                         archiveMutation.mutate({ id: dashboard.id, archived: !dashboard.is_archived })
                         setMenuOpenId(null)
                       }}
+                      onDuplicate={() => {
+                        duplicateMutation.mutate(dashboard)
+                        setMenuOpenId(null)
+                      }}
                     />
                   ))}
                 </div>
@@ -337,12 +418,16 @@ export default function DashboardList() {
             {/* Archived Dashboards */}
             {showArchived && archivedDashboards.length > 0 && (
               <div>
-                <h2 className="text-lg font-semibold text-gray-500 mb-4">
-                  Archived ({archivedDashboards.length})
-                </h2>
+                <div className="flex items-center gap-3 mb-4">
+                  <Archive className="w-5 h-5 text-slate-400" />
+                  <h2 className="text-lg font-semibold text-slate-700">Archived</h2>
+                  <span className="px-2 py-0.5 bg-slate-100 text-slate-600 text-xs font-medium rounded-full">
+                    {archivedDashboards.length}
+                  </span>
+                </div>
                 <div className={clsx(
                   viewMode === 'grid'
-                    ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5'
+                    ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6'
                     : 'space-y-3'
                 )}>
                   {archivedDashboards.map((dashboard) => (
@@ -357,6 +442,10 @@ export default function DashboardList() {
                         archiveMutation.mutate({ id: dashboard.id, archived: !dashboard.is_archived })
                         setMenuOpenId(null)
                       }}
+                      onDuplicate={() => {
+                        duplicateMutation.mutate(dashboard)
+                        setMenuOpenId(null)
+                      }}
                     />
                   ))}
                 </div>
@@ -368,26 +457,35 @@ export default function DashboardList() {
 
       {/* Create Dashboard Modal */}
       {isCreating && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setIsCreating(false)} />
-          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div
+            className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+            onClick={() => setIsCreating(false)}
+          />
+          <div className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl overflow-hidden mx-4">
             {/* Modal Header */}
-            <div className="bg-gradient-to-r from-[#01BBC8] via-[#01A2BF] to-[#007499] px-6 py-5">
+            <div className="relative bg-gradient-to-br from-teal-50 via-white to-emerald-50/50 border-b border-slate-200 px-6 py-5">
+              <button
+                onClick={() => setIsCreating(false)}
+                className="absolute right-4 top-4 p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
               <div className="flex items-center gap-3">
-                <div className="p-2 bg-white/20 rounded-lg">
-                  <LayoutDashboard className="w-5 h-5 text-white" />
+                <div className="p-2.5 bg-gradient-to-br from-teal-400 to-emerald-400 rounded-xl shadow-lg shadow-teal-500/20">
+                  <Sparkles className="w-5 h-5 text-white" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-semibold text-white">Create New Dashboard</h2>
-                  <p className="text-white/80 text-sm">Set up your dashboard details</p>
+                  <h2 className="text-lg font-semibold text-slate-900">Create New Dashboard</h2>
+                  <p className="text-slate-500 text-sm">Set up your dashboard details</p>
                 </div>
               </div>
             </div>
 
             {/* Modal Body */}
-            <div className="p-6 space-y-4">
+            <div className="p-6 space-y-5">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
+                <label className="block text-sm font-medium text-slate-700 mb-2">
                   Dashboard Name <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -396,42 +494,49 @@ export default function DashboardList() {
                   value={newDashboardName}
                   onChange={(e) => setNewDashboardName(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
-                  className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#01BBC8] focus:border-transparent"
+                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all"
                   autoFocus
                 />
               </div>
+
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Description <span className="text-gray-400">(optional)</span>
+                <label className="block text-sm font-medium text-slate-700 mb-2">
+                  Description <span className="text-slate-400 font-normal">(optional)</span>
                 </label>
                 <textarea
                   placeholder="Describe what this dashboard will show..."
                   value={newDashboardDesc}
                   onChange={(e) => setNewDashboardDesc(e.target.value)}
                   rows={3}
-                  className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#01BBC8] focus:border-transparent resize-none"
+                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all resize-none"
                 />
               </div>
             </div>
 
             {/* Modal Footer */}
-            <div className="px-6 py-4 bg-gray-50 flex items-center justify-end gap-3">
+            <div className="flex items-center justify-end gap-3 px-6 py-4 bg-slate-50 border-t border-slate-100">
               <button
-                onClick={() => {
-                  setIsCreating(false)
-                  setNewDashboardName('')
-                  setNewDashboardDesc('')
-                }}
-                className="px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-xl transition-colors"
+                onClick={() => setIsCreating(false)}
+                className="px-5 py-2.5 text-slate-600 font-medium rounded-xl hover:bg-slate-100 transition-colors"
               >
                 Cancel
               </button>
               <button
                 onClick={handleCreate}
                 disabled={!newDashboardName.trim() || createMutation.isPending}
-                className="px-5 py-2.5 text-sm font-medium text-white bg-gradient-to-r from-[#01BBC8] to-[#007499] hover:from-[#01A2BF] hover:to-[#006080] rounded-xl disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 text-white font-semibold rounded-xl shadow-lg shadow-teal-500/25 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
               >
-                {createMutation.isPending ? 'Creating...' : 'Create Dashboard'}
+                {createMutation.isPending ? (
+                  <>
+                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    Creating...
+                  </>
+                ) : (
+                  <>
+                    <Plus className="w-4 h-4" />
+                    Create Dashboard
+                  </>
+                )}
               </button>
             </div>
           </div>
@@ -451,6 +556,7 @@ export default function DashboardList() {
   )
 }
 
+// Dashboard Card Component
 function DashboardCard({
   dashboard,
   viewMode,
@@ -458,6 +564,7 @@ function DashboardCard({
   onMenuToggle,
   onDelete,
   onArchive,
+  onDuplicate,
 }: {
   dashboard: Dashboard
   viewMode: ViewMode
@@ -465,60 +572,88 @@ function DashboardCard({
   onMenuToggle: () => void
   onDelete: () => void
   onArchive: () => void
+  onDuplicate: () => void
 }) {
+  const navigate = useNavigate()
   const cardCount = dashboard.cards.length
+
+  // Get chart icons for preview
+  const chartIcons = [BarChart3, PieChart, TrendingUp, Activity]
 
   if (viewMode === 'list') {
     return (
-      <Link
-        to={`/dashboards/${dashboard.id}`}
+      <div
         className={clsx(
-          'flex items-center gap-4 bg-white rounded-xl border border-gray-200 hover:border-[#01BBC8]/50 hover:shadow-md p-4 transition-all group',
+          'group flex items-center gap-5 bg-white rounded-xl border border-slate-200 hover:border-teal-300 hover:shadow-lg hover:shadow-teal-500/5 p-4 transition-all duration-200',
           dashboard.is_archived && 'opacity-60'
         )}
       >
         {/* Preview Icon */}
-        <div className="w-14 h-14 bg-gradient-to-br from-[#01BBC8] to-[#007499] rounded-xl flex items-center justify-center shrink-0">
-          <LayoutDashboard className="w-7 h-7 text-white" />
-        </div>
+        <Link
+          to={`/dashboards/${dashboard.id}`}
+          className="w-16 h-16 bg-gradient-to-br from-teal-400 to-emerald-400 rounded-xl flex items-center justify-center shrink-0 shadow-lg shadow-teal-500/20 hover:scale-105 transition-transform"
+        >
+          <LayoutDashboard className="w-8 h-8 text-white" />
+        </Link>
 
         {/* Content */}
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <h3 className="font-semibold text-gray-900 truncate group-hover:text-[#01BBC8] transition-colors">
+        <Link to={`/dashboards/${dashboard.id}`} className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 mb-1">
+            <h3 className="font-semibold text-slate-900 truncate group-hover:text-teal-600 transition-colors">
               {dashboard.name}
             </h3>
             {dashboard.is_public ? (
-              <Globe className="w-4 h-4 text-green-500 shrink-0" />
+              <span className="flex items-center gap-1 px-2 py-0.5 bg-emerald-100 text-emerald-700 text-xs font-medium rounded-full">
+                <Globe className="w-3 h-3" />
+                Public
+              </span>
             ) : (
-              <Lock className="w-4 h-4 text-gray-400 shrink-0" />
+              <Lock className="w-4 h-4 text-slate-400" />
             )}
           </div>
           {dashboard.description && (
-            <p className="text-sm text-gray-500 truncate mt-0.5">{dashboard.description}</p>
+            <p className="text-sm text-slate-500 truncate mb-2">{dashboard.description}</p>
           )}
-          <div className="flex items-center gap-4 mt-2 text-xs text-gray-400">
-            <span className="flex items-center gap-1">
+          <div className="flex items-center gap-4 text-xs text-slate-400">
+            <span className="flex items-center gap-1.5">
               <Layers className="w-3.5 h-3.5" />
               {cardCount} card{cardCount !== 1 ? 's' : ''}
             </span>
-            <span className="flex items-center gap-1">
-              <Calendar className="w-3.5 h-3.5" />
+            <span className="flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5" />
               {new Date(dashboard.updated_at || dashboard.created_at).toLocaleDateString()}
             </span>
           </div>
+        </Link>
+
+        {/* Quick Actions */}
+        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+          <button
+            onClick={() => navigate(`/dashboards/${dashboard.id}?edit=true`)}
+            className="p-2.5 rounded-xl hover:bg-teal-50 text-slate-400 hover:text-teal-600 transition-all"
+            title="Edit"
+          >
+            <Edit3 className="w-4 h-4" />
+          </button>
+          <button
+            onClick={onDuplicate}
+            className="p-2.5 rounded-xl hover:bg-violet-50 text-slate-400 hover:text-violet-600 transition-all"
+            title="Duplicate"
+          >
+            <Copy className="w-4 h-4" />
+          </button>
         </div>
 
-        {/* Actions */}
+        {/* Menu */}
         <div className="relative shrink-0">
           <button
-            onClick={(e) => {
-              e.preventDefault()
-              onMenuToggle()
-            }}
-            className="p-2 rounded-lg hover:bg-gray-100 transition-colors"
+            onClick={onMenuToggle}
+            className={clsx(
+              'p-2 rounded-xl transition-all',
+              isMenuOpen ? 'bg-slate-100' : 'hover:bg-slate-100'
+            )}
           >
-            <MoreVertical className="w-5 h-5 text-gray-400" />
+            <MoreVertical className="w-5 h-5 text-slate-400" />
           </button>
           {isMenuOpen && (
             <DropdownMenu
@@ -526,42 +661,56 @@ function DashboardCard({
               onToggle={onMenuToggle}
               onDelete={onDelete}
               onArchive={onArchive}
+              onDuplicate={onDuplicate}
             />
           )}
         </div>
-      </Link>
+      </div>
     )
   }
 
+  // Grid View
   return (
-    <Link
-      to={`/dashboards/${dashboard.id}`}
+    <div
       className={clsx(
-        'group relative bg-white rounded-2xl border border-gray-200 hover:border-[#01BBC8]/50 hover:shadow-lg transition-all',
+        'group relative bg-white rounded-2xl border border-slate-200 hover:border-teal-300 hover:shadow-xl hover:shadow-teal-500/10 transition-all duration-300 overflow-hidden',
         dashboard.is_archived && 'opacity-60'
       )}
     >
       {/* Preview Area */}
-      <div className="h-36 bg-gradient-to-br from-[#01BBC8]/10 to-[#007499]/10 relative overflow-hidden rounded-t-2xl">
-        {/* Grid Preview Pattern */}
-        <div className="absolute inset-4 grid grid-cols-3 gap-2 opacity-60">
-          {[...Array(Math.min(cardCount, 6))].map((_, i) => (
-            <div
-              key={i}
-              className={clsx(
-                'rounded-lg',
-                i === 0 ? 'col-span-2 row-span-2 bg-[#01BBC8]/40' :
-                i === 1 ? 'bg-[#01A2BF]/40' :
-                i === 2 ? 'bg-[#007499]/40' :
-                i === 3 ? 'bg-[#01BBC8]/30' :
-                i === 4 ? 'bg-[#01A2BF]/30' :
-                'bg-[#007499]/30'
-              )}
-            />
-          ))}
-          {cardCount === 0 && (
-            <div className="col-span-3 row-span-2 flex items-center justify-center">
-              <div className="text-gray-400 text-sm">No cards yet</div>
+      <Link
+        to={`/dashboards/${dashboard.id}`}
+        className="block h-44 bg-gradient-to-br from-slate-50 to-slate-100 relative overflow-hidden"
+      >
+        {/* Decorative Grid Pattern */}
+        <div className="absolute inset-4 grid grid-cols-3 gap-2">
+          {cardCount > 0 ? (
+            [...Array(Math.min(cardCount, 6))].map((_, i) => {
+              const Icon = chartIcons[i % chartIcons.length]
+              return (
+                <div
+                  key={i}
+                  className={clsx(
+                    'rounded-xl flex items-center justify-center transition-all duration-300',
+                    i === 0 && 'col-span-2 row-span-2 bg-gradient-to-br from-teal-500/20 to-emerald-500/20',
+                    i === 1 && 'bg-violet-500/15',
+                    i === 2 && 'bg-amber-500/15',
+                    i > 2 && 'bg-slate-200/50'
+                  )}
+                >
+                  <Icon className={clsx(
+                    'transition-all',
+                    i === 0 ? 'w-10 h-10 text-teal-600/60' : 'w-5 h-5 text-slate-400/60'
+                  )} />
+                </div>
+              )
+            })
+          ) : (
+            <div className="col-span-3 row-span-3 flex items-center justify-center">
+              <div className="text-center">
+                <LayoutDashboard className="w-12 h-12 text-slate-300 mx-auto mb-2" />
+                <p className="text-xs text-slate-400">Empty dashboard</p>
+              </div>
             </div>
           )}
         </div>
@@ -569,12 +718,12 @@ function DashboardCard({
         {/* Status Badge */}
         <div className="absolute top-3 right-3">
           {dashboard.is_public ? (
-            <span className="inline-flex items-center gap-1 px-2 py-1 bg-green-100 text-green-700 text-xs font-medium rounded-full">
+            <span className="flex items-center gap-1 px-2.5 py-1 bg-emerald-500 text-white text-xs font-medium rounded-full shadow-lg">
               <Globe className="w-3 h-3" />
               Public
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 text-gray-600 text-xs font-medium rounded-full">
+            <span className="flex items-center gap-1 px-2.5 py-1 bg-slate-700/80 backdrop-blur-sm text-white text-xs font-medium rounded-full">
               <Lock className="w-3 h-3" />
               Private
             </span>
@@ -582,33 +731,42 @@ function DashboardCard({
         </div>
 
         {/* Hover Overlay */}
-        <div className="absolute inset-0 bg-[#01BBC8]/0 group-hover:bg-[#01BBC8]/10 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
-          <span className="px-4 py-2 bg-white rounded-lg shadow-lg text-sm font-medium text-[#007499]">
-            Open Dashboard
+        <div className="absolute inset-0 bg-gradient-to-t from-slate-900/80 via-slate-900/40 to-transparent opacity-0 group-hover:opacity-100 transition-all duration-300 flex items-end justify-center pb-6 gap-3">
+          <span className="px-5 py-2.5 bg-white rounded-xl shadow-xl text-sm font-semibold text-slate-900 hover:bg-slate-50 transition-colors">
+            View
           </span>
+          <button
+            onClick={(e) => {
+              e.preventDefault()
+              navigate(`/dashboards/${dashboard.id}?edit=true`)
+            }}
+            className="px-5 py-2.5 bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 rounded-xl shadow-xl text-sm font-semibold text-white transition-all"
+          >
+            Edit
+          </button>
         </div>
-      </div>
+      </Link>
 
       {/* Card Content */}
-      <div className="p-4">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex-1 min-w-0">
-            <h3 className="font-semibold text-gray-900 truncate group-hover:text-[#01BBC8] transition-colors">
+      <div className="p-5">
+        <div className="flex items-start justify-between gap-3">
+          <Link to={`/dashboards/${dashboard.id}`} className="flex-1 min-w-0">
+            <h3 className="font-semibold text-slate-900 truncate group-hover:text-teal-600 transition-colors text-lg">
               {dashboard.name}
             </h3>
             {dashboard.description && (
-              <p className="text-sm text-gray-500 line-clamp-2 mt-1">{dashboard.description}</p>
+              <p className="text-sm text-slate-500 line-clamp-2 mt-1">{dashboard.description}</p>
             )}
-          </div>
+          </Link>
           <div className="relative shrink-0">
             <button
-              onClick={(e) => {
-                e.preventDefault()
-                onMenuToggle()
-              }}
-              className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors"
+              onClick={onMenuToggle}
+              className={clsx(
+                'p-2 rounded-xl transition-all',
+                isMenuOpen ? 'bg-slate-100' : 'hover:bg-slate-100'
+              )}
             >
-              <MoreVertical className="w-5 h-5 text-gray-400" />
+              <MoreVertical className="w-5 h-5 text-slate-400" />
             </button>
             {isMenuOpen && (
               <DropdownMenu
@@ -616,85 +774,86 @@ function DashboardCard({
                 onToggle={onMenuToggle}
                 onDelete={onDelete}
                 onArchive={onArchive}
+                onDuplicate={onDuplicate}
               />
             )}
           </div>
         </div>
 
         {/* Meta Info */}
-        <div className="flex items-center gap-3 mt-4 pt-3 border-t border-gray-100">
-          <span className="inline-flex items-center gap-1.5 text-xs text-gray-500">
-            <Layers className="w-3.5 h-3.5" />
+        <div className="flex items-center gap-4 mt-4 pt-4 border-t border-slate-100">
+          <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 font-medium">
+            <Layers className="w-3.5 h-3.5 text-slate-400" />
             {cardCount} card{cardCount !== 1 ? 's' : ''}
           </span>
-          <span className="inline-flex items-center gap-1.5 text-xs text-gray-500">
-            <Calendar className="w-3.5 h-3.5" />
+          <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+            <Clock className="w-3.5 h-3.5 text-slate-400" />
             {new Date(dashboard.updated_at || dashboard.created_at).toLocaleDateString()}
           </span>
         </div>
       </div>
-    </Link>
+    </div>
   )
 }
 
+// Dropdown Menu Component
 function DropdownMenu({
   dashboard,
   onToggle,
   onDelete,
   onArchive,
+  onDuplicate,
 }: {
   dashboard: Dashboard
   onToggle: () => void
   onDelete: () => void
   onArchive: () => void
+  onDuplicate: () => void
 }) {
+  const navigate = useNavigate()
+
   return (
     <>
-      <div className="fixed inset-0 z-40" onClick={(e) => { e.preventDefault(); onToggle() }} />
-      <div className="absolute right-0 top-full mt-1 w-48 bg-white rounded-xl shadow-xl border border-gray-200 py-1.5 z-50">
+      <div className="fixed inset-0 z-40" onClick={onToggle} />
+      <div className="absolute right-0 top-full mt-2 w-52 bg-white rounded-xl shadow-2xl border border-slate-200 py-2 z-50 overflow-hidden">
         <button
-          onClick={(e) => {
-            e.preventDefault()
+          onClick={() => {
+            navigate(`/dashboards/${dashboard.id}?edit=true`)
+            onToggle()
+          }}
+          className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 transition-colors"
+        >
+          <Edit3 className="w-4 h-4 text-slate-400" />
+          Edit Dashboard
+        </button>
+        <button
+          onClick={onDuplicate}
+          className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 transition-colors"
+        >
+          <Copy className="w-4 h-4 text-slate-400" />
+          Duplicate
+        </button>
+        <button
+          onClick={() => {
             navigator.clipboard.writeText(window.location.origin + `/dashboards/${dashboard.id}`)
             onToggle()
           }}
-          className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+          className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 transition-colors"
         >
-          <Copy className="w-4 h-4 text-gray-400" />
+          <Share2 className="w-4 h-4 text-slate-400" />
           Copy Link
         </button>
-        {dashboard.is_public && dashboard.public_uuid && (
-          <button
-            onClick={(e) => {
-              e.preventDefault()
-              navigator.clipboard.writeText(
-                window.location.origin + `/dashboards/public/${dashboard.public_uuid}`
-              )
-              onToggle()
-            }}
-            className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
-          >
-            <Share2 className="w-4 h-4 text-gray-400" />
-            Copy Share Link
-          </button>
-        )}
-        <div className="my-1.5 border-t border-gray-100" />
+        <div className="my-2 border-t border-slate-100" />
         <button
-          onClick={(e) => {
-            e.preventDefault()
-            onArchive()
-          }}
-          className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+          onClick={onArchive}
+          className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 transition-colors"
         >
-          <Archive className="w-4 h-4 text-gray-400" />
+          <Archive className="w-4 h-4 text-slate-400" />
           {dashboard.is_archived ? 'Restore' : 'Archive'}
         </button>
         <button
-          onClick={(e) => {
-            e.preventDefault()
-            onDelete()
-          }}
-          className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-red-600 hover:bg-red-50"
+          onClick={onDelete}
+          className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 transition-colors"
         >
           <Trash2 className="w-4 h-4" />
           Delete

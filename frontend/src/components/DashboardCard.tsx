@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { MoreVertical, Maximize2, Minimize2, RefreshCw, Trash2, Settings, ExternalLink } from 'lucide-react'
+import { MoreVertical, Maximize2, Minimize2, RefreshCw, Trash2, ExternalLink, GripHorizontal } from 'lucide-react'
 import clsx from 'clsx'
 import type { DashboardCard as DashboardCardType, QueryResult, VisualizationType } from '../types'
 import { metabaseService } from '../services/metabaseService'
@@ -14,7 +14,7 @@ interface Props {
   onSettings?: () => void
 }
 
-export default function DashboardCard({ card, isEditing, onRemove, onSettings }: Props) {
+export default function DashboardCard({ card, isEditing, onRemove }: Props) {
   const navigate = useNavigate()
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -26,8 +26,8 @@ export default function DashboardCard({ card, isEditing, onRemove, onSettings }:
   const [visualization, setVisualization] = useState<any>(null)
   const [viewType, setViewType] = useState<VisualizationType>('table')
   const [customColors, setCustomColors] = useState<string[]>([
-    '#509EE3', '#88BF4D', '#A989C5', '#EF8C8C',
-    '#F9D45C', '#F2A86F', '#98D9D9', '#7172AD'
+    '#6366f1', '#8b5cf6', '#ec4899', '#f43f5e',
+    '#f97316', '#eab308', '#22c55e', '#14b8a6'
   ])
 
   // Determine if this card uses a local visualization or Metabase question
@@ -107,22 +107,6 @@ export default function DashboardCard({ card, isEditing, onRemove, onSettings }:
     }
   }
 
-  const cardStyle = card.custom_styling || {
-    border_radius: 8,
-    border_color: '#e2e8f0',
-    border_width: 1,
-    shadow: 'sm',
-    background_color: '#ffffff',
-    padding: 16,
-  }
-
-  const shadowClasses = {
-    none: '',
-    sm: 'shadow-sm',
-    md: 'shadow-md',
-    lg: 'shadow-lg',
-  }
-
   // Get display title
   const getTitle = () => {
     if (card.title_override) return card.title_override
@@ -137,34 +121,34 @@ export default function DashboardCard({ card, isEditing, onRemove, onSettings }:
   // Fullscreen modal
   if (isFullscreen) {
     return (
-      <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-8">
-        <div className="bg-white rounded-xl w-full h-full max-w-7xl max-h-[90vh] flex flex-col">
-          <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
+      <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-8">
+        <div className="bg-white rounded-xl w-full h-full max-w-6xl max-h-[90vh] flex flex-col shadow-2xl">
+          <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
             <div>
-              <h2 className="text-lg font-semibold text-gray-900">{getTitle()}</h2>
+              <h2 className="text-base font-semibold text-gray-900">{getTitle()}</h2>
               {visualization?.description && (
-                <p className="text-sm text-gray-500">{visualization.description}</p>
+                <p className="text-sm text-gray-500 mt-0.5">{visualization.description}</p>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1">
               <button
                 onClick={fetchData}
                 disabled={isLoading}
-                className="p-2 hover:bg-gray-100 rounded-lg"
+                className="p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
                 title="Refresh"
               >
-                <RefreshCw className={clsx('w-5 h-5 text-gray-600', isLoading && 'animate-spin')} />
+                <RefreshCw className={clsx('w-4 h-4', isLoading && 'animate-spin')} />
               </button>
               <button
                 onClick={() => setIsFullscreen(false)}
-                className="p-2 hover:bg-gray-100 rounded-lg"
+                className="p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
                 title="Exit fullscreen"
               >
-                <Minimize2 className="w-5 h-5 text-gray-600" />
+                <Minimize2 className="w-4 h-4" />
               </button>
             </div>
           </div>
-          <div className="flex-1 p-6 overflow-hidden">
+          <div className="flex-1 p-5 overflow-hidden">
             {data && (
               <ChartRenderer
                 type={viewType}
@@ -184,30 +168,18 @@ export default function DashboardCard({ card, isEditing, onRemove, onSettings }:
   }
 
   return (
-    <div
-      className={clsx(
-        'h-full flex flex-col overflow-hidden',
-        shadowClasses[cardStyle.shadow as keyof typeof shadowClasses] || 'shadow-sm'
-      )}
-      style={{
-        borderRadius: cardStyle.border_radius,
-        borderWidth: cardStyle.border_width,
-        borderColor: cardStyle.border_color,
-        borderStyle: 'solid',
-        backgroundColor: cardStyle.background_color,
-      }}
-    >
+    <div className="h-full flex flex-col bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
       {/* Header */}
       {card.show_title && (
         <div className={clsx(
-          "flex items-center justify-between px-4 py-3 border-b border-gray-100",
+          "flex items-center justify-between h-11 px-4 border-b border-gray-100 shrink-0",
           isEditing && "drag-handle cursor-move"
         )}>
-          <h3 className="text-sm font-medium text-gray-900 truncate flex-1">
+          <h3 className="text-sm font-medium text-gray-900 truncate flex-1 pr-2">
             {getTitle()}
           </h3>
           <div
-            className="relative flex items-center gap-1 shrink-0"
+            className="relative flex items-center gap-0.5 shrink-0"
             onMouseDown={(e) => e.stopPropagation()}
             onTouchStart={(e) => e.stopPropagation()}
           >
@@ -218,10 +190,10 @@ export default function DashboardCard({ card, isEditing, onRemove, onSettings }:
                 fetchData()
               }}
               onMouseDown={(e) => e.stopPropagation()}
-              className="p-1 rounded hover:bg-gray-100"
+              className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-md transition-colors"
               title="Refresh"
             >
-              <RefreshCw className={clsx('w-4 h-4 text-gray-500', isLoading && 'animate-spin')} />
+              <RefreshCw className={clsx('w-3.5 h-3.5', isLoading && 'animate-spin')} />
             </button>
             <button
               onClick={(e) => {
@@ -230,9 +202,9 @@ export default function DashboardCard({ card, isEditing, onRemove, onSettings }:
                 setIsMenuOpen(!isMenuOpen)
               }}
               onMouseDown={(e) => e.stopPropagation()}
-              className="p-1 rounded hover:bg-gray-100 relative z-10"
+              className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-md transition-colors"
             >
-              <MoreVertical className="w-4 h-4 text-gray-500" />
+              <MoreVertical className="w-3.5 h-3.5" />
             </button>
 
             {/* Dropdown menu */}
@@ -248,7 +220,7 @@ export default function DashboardCard({ card, isEditing, onRemove, onSettings }:
                   onMouseDown={(e) => e.stopPropagation()}
                 />
                 <div
-                  className="absolute right-0 top-full mt-1 w-44 bg-white rounded-lg shadow-xl border border-gray-200 py-1"
+                  className="absolute right-0 top-full mt-1 w-40 bg-white rounded-lg shadow-lg border border-gray-200 py-1"
                   style={{ zIndex: 9999 }}
                   onClick={(e) => e.stopPropagation()}
                   onMouseDown={(e) => e.stopPropagation()}
@@ -260,9 +232,9 @@ export default function DashboardCard({ card, isEditing, onRemove, onSettings }:
                       setIsMenuOpen(false)
                     }}
                     onMouseDown={(e) => e.stopPropagation()}
-                    className="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
+                    className="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 transition-colors"
                   >
-                    <Maximize2 className="w-4 h-4" />
+                    <Maximize2 className="w-3.5 h-3.5" />
                     Fullscreen
                   </button>
                   {isLocalVisualization && (
@@ -273,26 +245,15 @@ export default function DashboardCard({ card, isEditing, onRemove, onSettings }:
                         setIsMenuOpen(false)
                       }}
                       onMouseDown={(e) => e.stopPropagation()}
-                      className="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
+                      className="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 transition-colors"
                     >
-                      <ExternalLink className="w-4 h-4" />
-                      Open Full View
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      View Details
                     </button>
                   )}
                   {isEditing && (
                     <>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onSettings?.()
-                          setIsMenuOpen(false)
-                        }}
-                        onMouseDown={(e) => e.stopPropagation()}
-                        className="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
-                      >
-                        <Settings className="w-4 h-4" />
-                        Settings
-                      </button>
+                      <div className="h-px bg-gray-100 my-1" />
                       <button
                         onClick={(e) => {
                           e.stopPropagation()
@@ -300,9 +261,9 @@ export default function DashboardCard({ card, isEditing, onRemove, onSettings }:
                           setIsMenuOpen(false)
                         }}
                         onMouseDown={(e) => e.stopPropagation()}
-                        className="flex items-center gap-2 w-full px-3 py-2 text-sm text-red-600 hover:bg-red-50"
+                        className="flex items-center gap-2 w-full px-3 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Trash2 className="w-3.5 h-3.5" />
                         Remove
                       </button>
                     </>
@@ -316,23 +277,23 @@ export default function DashboardCard({ card, isEditing, onRemove, onSettings }:
 
       {/* Drag handle when title is hidden */}
       {!card.show_title && isEditing && (
-        <div className="drag-handle h-6 bg-gray-50 border-b border-gray-100 cursor-move flex items-center justify-center hover:bg-gray-100 transition-colors">
-          <div className="w-8 h-1 bg-gray-300 rounded-full" />
+        <div className="drag-handle h-7 bg-gray-50 border-b border-gray-100 cursor-move flex items-center justify-center hover:bg-gray-100 transition-colors shrink-0">
+          <GripHorizontal className="w-4 h-4 text-gray-400" />
         </div>
       )}
 
       {/* Content */}
-      <div className="flex-1 overflow-auto" style={{ padding: cardStyle.padding }}>
+      <div className="flex-1 p-4 overflow-auto min-h-0">
         {isLoading ? (
           <div className="flex items-center justify-center h-full">
-            <div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+            <div className="w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
           </div>
         ) : error ? (
-          <div className="flex flex-col items-center justify-center h-full text-center">
-            <p className="text-sm text-red-600">{error}</p>
+          <div className="flex flex-col items-center justify-center h-full text-center px-4">
+            <p className="text-sm text-red-600 mb-2">{error}</p>
             <button
               onClick={fetchData}
-              className="mt-2 text-sm text-blue-600 hover:underline"
+              className="text-sm text-indigo-600 hover:text-indigo-700 font-medium"
             >
               Try again
             </button>
