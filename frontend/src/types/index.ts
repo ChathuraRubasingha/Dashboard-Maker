@@ -771,6 +771,7 @@ export interface ColumnMapping {
   target_column: string
   header_label?: string  // Display name for Excel header (from custom_labels)
   format?: string
+  visible?: boolean  // Whether to include this column in the report (default: true)
 }
 
 export interface ExcelDataSourceMapping {

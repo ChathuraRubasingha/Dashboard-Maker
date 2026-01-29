@@ -250,6 +250,7 @@ export default function ExcelReportEditor() {
           source_column: col,
           target_column: String.fromCharCode(65 + idx),
           header_label: customLabels[col] || col,
+          visible: true,  // All columns visible by default
         }))
       }
 
@@ -317,7 +318,11 @@ export default function ExcelReportEditor() {
       case 1:
         return dataSources.length > 0
       case 2:
-        return dataSources.every((ds) => ds.columns.length > 0)
+        // Ensure at least one column is visible in each data source
+        return dataSources.every((ds) =>
+          ds.columns.length > 0 &&
+          ds.columns.some((col) => col.visible !== false)
+        )
       default:
         return true
     }
@@ -752,24 +757,79 @@ export default function ExcelReportEditor() {
                             </label>
                           </div>
 
-                          {/* Columns preview */}
+                          {/* Columns selection */}
                           {ds.columns.length > 0 && (
                             <div>
-                              <label className="block text-sm font-medium text-gray-700 mb-3">
-                                Columns ({ds.columns.length})
-                              </label>
-                              <div className="flex flex-wrap gap-2">
-                                {ds.columns.map((col) => (
-                                  <span
-                                    key={col.source_column}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 border border-emerald-200 rounded-lg text-sm text-emerald-700"
-                                    title={col.source_column !== col.header_label ? `Raw: ${col.source_column}` : undefined}
+                              <div className="flex items-center justify-between mb-3">
+                                <label className="block text-sm font-medium text-gray-700">
+                                  Columns ({ds.columns.filter((c) => c.visible !== false).length} of {ds.columns.length} selected)
+                                </label>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const updatedColumns = ds.columns.map((col) => ({
+                                        ...col,
+                                        visible: true,
+                                      }))
+                                      handleUpdateDataSource(ds.id, { columns: updatedColumns })
+                                    }}
+                                    className="text-xs text-emerald-600 hover:text-emerald-700 font-medium hover:underline"
                                   >
-                                    <Columns className="w-3.5 h-3.5" />
-                                    {col.header_label || col.source_column}
-                                  </span>
-                                ))}
+                                    Select All
+                                  </button>
+                                  <span className="text-gray-300">|</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const updatedColumns = ds.columns.map((col) => ({
+                                        ...col,
+                                        visible: false,
+                                      }))
+                                      handleUpdateDataSource(ds.id, { columns: updatedColumns })
+                                    }}
+                                    className="text-xs text-gray-500 hover:text-gray-700 font-medium hover:underline"
+                                  >
+                                    Clear All
+                                  </button>
+                                </div>
                               </div>
+                              <div className="flex flex-wrap gap-2 max-h-60 overflow-y-auto p-1">
+                                {ds.columns.map((col) => {
+                                  const isVisible = col.visible !== false
+                                  return (
+                                    <button
+                                      key={col.source_column}
+                                      type="button"
+                                      onClick={() => {
+                                        const updatedColumns = ds.columns.map((c) =>
+                                          c.source_column === col.source_column
+                                            ? { ...c, visible: !isVisible }
+                                            : c
+                                        )
+                                        handleUpdateDataSource(ds.id, { columns: updatedColumns })
+                                      }}
+                                      className={clsx(
+                                        'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm transition-all border',
+                                        isVisible
+                                          ? 'bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100'
+                                          : 'bg-gray-50 border-gray-200 text-gray-400 hover:bg-gray-100 hover:text-gray-600'
+                                      )}
+                                      title={col.source_column !== col.header_label ? `Raw: ${col.source_column}` : undefined}
+                                    >
+                                      <Columns className="w-3.5 h-3.5" />
+                                      {col.header_label || col.source_column}
+                                      {isVisible && <Check className="w-3.5 h-3.5 ml-1" />}
+                                    </button>
+                                  )
+                                })}
+                              </div>
+                              {ds.columns.filter((c) => c.visible !== false).length === 0 && (
+                                <p className="text-xs text-amber-600 mt-2 flex items-center gap-1">
+                                  <AlertCircle className="w-3.5 h-3.5" />
+                                  Please select at least one column
+                                </p>
+                              )}
                             </div>
                           )}
                         </div>

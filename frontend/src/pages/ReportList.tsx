@@ -1,9 +1,15 @@
+/**
+ * ReportList Page
+ *
+ * List page for Widget Reports and Excel Reports with tabbed interface.
+ * Uses ListPageLayout for consistent styling with other list pages.
+ */
+
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Plus,
-  Search,
   MoreVertical,
   Trash2,
   Archive,
@@ -16,22 +22,34 @@ import {
   Layers,
   Globe,
   Lock,
-  X,
-  Filter,
-  Grid3X3,
-  List,
   ChevronDown,
+  Clock,
+  Type,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { reportService } from '../services/reportService'
 import { excelReportService } from '../services/excelReportService'
 import { DeleteConfirmDialog } from '../components/ui/ConfirmDialog'
 import { useToast } from '../components/ui/Toast'
+import {
+  ListPageLayout,
+  ListPageToolbar,
+  ListPageSkeleton,
+  type ViewMode,
+  type SortOption,
+  type SortOptionConfig,
+  type StatItem,
+} from '../components/composite/ListPageLayout'
 import type { ReportListItem, ExcelTemplateReportListItem } from '../types'
 
-type ViewMode = 'grid' | 'list'
-type SortOption = 'updated' | 'created' | 'name'
 type ReportTab = 'widget' | 'excel'
+
+// Custom sort options for reports (no 'items' option)
+const sortOptions: SortOptionConfig[] = [
+  { value: 'updated', label: 'Last modified', icon: Clock },
+  { value: 'created', label: 'Date created', icon: Calendar },
+  { value: 'name', label: 'Name', icon: Type },
+]
 
 export default function ReportList() {
   const navigate = useNavigate()
@@ -45,7 +63,6 @@ export default function ReportList() {
   const [menuOpenType, setMenuOpenType] = useState<'widget' | 'excel' | null>(null)
   const [viewMode, setViewMode] = useState<ViewMode>('grid')
   const [sortBy, setSortBy] = useState<SortOption>('updated')
-  const [showFilters, setShowFilters] = useState(false)
   const [showNewMenu, setShowNewMenu] = useState(false)
 
   // Delete confirmation state
@@ -209,446 +226,339 @@ export default function ReportList() {
 
   const totalReports = reports.length + excelReports.length
   const totalShared = reports.filter(r => r.is_public).length + excelReports.filter(r => r.is_public).length
-  const totalArchived = reports.filter(r => r.is_archived).length + excelReports.filter(r => r.is_archived).length
 
-  return (
-    <div className="min-h-screen">
-      {/* Hero Header */}
-      <div className="bg-gradient-to-br from-indigo-600 via-purple-600 to-pink-600 -mx-4 -mt-4 lg:-mx-6 lg:-mt-6 px-4 lg:px-6 pt-8 pb-12 mb-8">
-        <div className="max-w-7xl mx-auto">
-          <div className="flex items-start justify-between">
-            <div>
-              <div className="flex items-center gap-3 mb-2">
-                <div className="p-2 bg-white/20 rounded-lg backdrop-blur-sm">
-                  <FileText className="w-6 h-6 text-white" />
-                </div>
-                <h1 className="text-3xl font-bold text-white">Reports</h1>
+  // Stats for ListPageLayout
+  const stats: StatItem[] = [
+    { label: 'Total Reports', value: totalReports, icon: <FileText className="w-5 h-5" />, color: 'violet' },
+    { label: 'Widget Reports', value: reports.length, icon: <FileText className="w-5 h-5" />, color: 'violet' },
+    { label: 'Excel Reports', value: excelReports.length, icon: <FileSpreadsheet className="w-5 h-5" />, color: 'emerald' },
+    { label: 'Shared', value: totalShared, icon: <Globe className="w-5 h-5" />, color: 'blue' },
+  ]
+
+  // Tab buttons component for toolbar
+  const TabButtons = (
+    <div className="flex items-center gap-2">
+      <button
+        onClick={() => setActiveTab('widget')}
+        className={clsx(
+          'flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all',
+          activeTab === 'widget'
+            ? 'bg-violet-100 text-violet-700'
+            : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+        )}
+      >
+        <FileText className="w-4 h-4" />
+        Widget
+        <span className={clsx(
+          'px-1.5 py-0.5 text-xs rounded-full',
+          activeTab === 'widget' ? 'bg-violet-200 text-violet-700' : 'bg-slate-100 text-slate-500'
+        )}>
+          {reports.length}
+        </span>
+      </button>
+      <button
+        onClick={() => setActiveTab('excel')}
+        className={clsx(
+          'flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all',
+          activeTab === 'excel'
+            ? 'bg-emerald-100 text-emerald-700'
+            : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+        )}
+      >
+        <FileSpreadsheet className="w-4 h-4" />
+        Excel
+        <span className={clsx(
+          'px-1.5 py-0.5 text-xs rounded-full',
+          activeTab === 'excel' ? 'bg-emerald-200 text-emerald-700' : 'bg-slate-100 text-slate-500'
+        )}>
+          {excelReports.length}
+        </span>
+      </button>
+    </div>
+  )
+
+  // Archive toggle component
+  const ArchiveToggle = (
+    <label className="flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-600 cursor-pointer hover:bg-slate-50 transition-colors">
+      <input
+        type="checkbox"
+        checked={showArchived}
+        onChange={(e) => setShowArchived(e.target.checked)}
+        className="w-4 h-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
+      />
+      <Archive className="w-4 h-4 text-slate-400" />
+      <span className="hidden sm:inline">Archived</span>
+    </label>
+  )
+
+  // Hero dropdown button for creating new reports
+  const HeroNewReportButton = (
+    <div className="relative">
+      <button
+        onClick={() => setShowNewMenu(!showNewMenu)}
+        className="flex items-center gap-2.5 px-6 py-3 bg-white hover:bg-violet-50 font-semibold rounded-xl shadow-lg shadow-violet-900/25 text-violet-600 transition-all duration-200 hover:scale-[1.02]"
+      >
+        <Plus className="w-5 h-5" />
+        New Report
+        <ChevronDown className={clsx('w-4 h-4 transition-transform', showNewMenu && 'rotate-180')} />
+      </button>
+      {showNewMenu && (
+        <>
+          <div className="fixed inset-0 z-10" onClick={() => setShowNewMenu(false)} />
+          <div className="absolute right-0 mt-2 w-72 bg-white rounded-2xl shadow-2xl border border-slate-200 py-2 z-20">
+            <button
+              onClick={() => {
+                navigate('/reports/new')
+                setShowNewMenu(false)
+              }}
+              className="flex items-start gap-4 w-full px-4 py-3 text-left hover:bg-violet-50 transition-colors"
+            >
+              <div className="p-2.5 bg-violet-100 rounded-xl">
+                <FileText className="w-6 h-6 text-violet-600" />
               </div>
-              <p className="text-purple-100 max-w-xl">
-                Build professional reports combining visualizations, tables, and insights for sharing
-              </p>
-            </div>
-            <div className="relative">
-              <button
-                onClick={() => setShowNewMenu(!showNewMenu)}
-                className="flex items-center gap-2 px-5 py-2.5 bg-white text-purple-700 font-semibold rounded-xl hover:bg-purple-50 transition-all shadow-lg hover:shadow-xl"
-              >
-                <Plus className="w-5 h-5" />
-                New Report
-                <ChevronDown className="w-4 h-4" />
-              </button>
-              {showNewMenu && (
-                <>
-                  <div className="fixed inset-0 z-10" onClick={() => setShowNewMenu(false)} />
-                  <div className="absolute right-0 mt-2 w-64 bg-white rounded-xl shadow-xl border border-gray-200 py-2 z-20">
-                    <button
-                      onClick={() => {
-                        navigate('/reports/new')
-                        setShowNewMenu(false)
-                      }}
-                      className="flex items-start gap-3 w-full px-4 py-3 text-left hover:bg-purple-50 transition-colors"
-                    >
-                      <div className="p-2 bg-purple-100 rounded-lg">
-                        <FileText className="w-5 h-5 text-purple-600" />
-                      </div>
-                      <div>
-                        <div className="font-medium text-gray-900">Widget Report</div>
-                        <div className="text-xs text-gray-500">Visual report with charts & text</div>
-                      </div>
-                    </button>
-                    <button
-                      onClick={() => {
-                        navigate('/excel-templates')
-                        setShowNewMenu(false)
-                      }}
-                      className="flex items-start gap-3 w-full px-4 py-3 text-left hover:bg-emerald-50 transition-colors"
-                    >
-                      <div className="p-2 bg-emerald-100 rounded-lg">
-                        <FileSpreadsheet className="w-5 h-5 text-emerald-600" />
-                      </div>
-                      <div>
-                        <div className="font-medium text-gray-900">Excel Report</div>
-                        <div className="text-xs text-gray-500">Select template & map data</div>
-                      </div>
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Stats */}
-          <div className="grid grid-cols-3 gap-4 mt-8 max-w-lg">
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl px-4 py-3">
-              <div className="text-2xl font-bold text-white">{totalReports}</div>
-              <div className="text-purple-200 text-sm">Total</div>
-            </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl px-4 py-3">
-              <div className="text-2xl font-bold text-white">{totalShared}</div>
-              <div className="text-purple-200 text-sm">Shared</div>
-            </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl px-4 py-3">
-              <div className="text-2xl font-bold text-white">{totalArchived}</div>
-              <div className="text-purple-200 text-sm">Archived</div>
-            </div>
-          </div>
-
-          {/* Tabs */}
-          <div className="flex items-center gap-2 mt-8">
+              <div>
+                <div className="font-semibold text-slate-900">Widget Report</div>
+                <div className="text-sm text-slate-500">Visual report with charts, tables & text</div>
+              </div>
+            </button>
             <button
-              onClick={() => setActiveTab('widget')}
+              onClick={() => {
+                navigate('/excel-templates')
+                setShowNewMenu(false)
+              }}
+              className="flex items-start gap-4 w-full px-4 py-3 text-left hover:bg-emerald-50 transition-colors"
+            >
+              <div className="p-2.5 bg-emerald-100 rounded-xl">
+                <FileSpreadsheet className="w-6 h-6 text-emerald-600" />
+              </div>
+              <div>
+                <div className="font-semibold text-slate-900">Excel Report</div>
+                <div className="text-sm text-slate-500">Upload template & map data sources</div>
+              </div>
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+
+  // Render content based on active tab
+  const renderContent = () => {
+    const isCurrentLoading = activeTab === 'widget' ? isLoading : isLoadingExcel
+    const currentActiveItems = activeTab === 'widget' ? activeReports : activeExcelReports
+    const currentArchivedItems = activeTab === 'widget' ? archivedReports : archivedExcelReports
+    const currentFilteredItems = activeTab === 'widget' ? filteredReports : filteredExcelReports
+
+    if (isCurrentLoading) {
+      return <ListPageSkeleton viewMode={viewMode} count={6} />
+    }
+
+    if (currentFilteredItems.length === 0) {
+      return (
+        <div className="text-center py-16 bg-white rounded-2xl border border-slate-200">
+          <div className={clsx(
+            'w-20 h-20 rounded-2xl flex items-center justify-center mx-auto mb-6',
+            activeTab === 'widget' ? 'bg-violet-100' : 'bg-emerald-100'
+          )}>
+            {activeTab === 'widget' ? (
+              <FileText className="w-10 h-10 text-violet-600" />
+            ) : (
+              <FileSpreadsheet className="w-10 h-10 text-emerald-600" />
+            )}
+          </div>
+          <h3 className="text-xl font-semibold text-slate-900 mb-2">
+            {searchQuery
+              ? `No ${activeTab === 'widget' ? 'widget' : 'Excel'} reports found`
+              : `No ${activeTab === 'widget' ? 'widget' : 'Excel'} reports yet`}
+          </h3>
+          <p className="text-slate-500 mb-6 max-w-md mx-auto">
+            {searchQuery
+              ? `No reports match "${searchQuery}". Try a different search term.`
+              : activeTab === 'widget'
+                ? 'Create your first widget report to combine visualizations into shareable documents.'
+                : 'Create your first Excel report by uploading a template with placeholders.'}
+          </p>
+          {!searchQuery && (
+            <button
+              onClick={() => navigate(activeTab === 'widget' ? '/reports/new' : '/excel-templates')}
               className={clsx(
-                'flex items-center gap-2 px-4 py-2 rounded-xl font-medium transition-all',
+                'inline-flex items-center gap-2 px-6 py-3 text-white font-semibold rounded-xl transition-colors',
                 activeTab === 'widget'
-                  ? 'bg-white text-purple-700'
-                  : 'bg-white/10 text-white hover:bg-white/20'
+                  ? 'bg-violet-600 hover:bg-violet-700'
+                  : 'bg-emerald-600 hover:bg-emerald-700'
               )}
             >
-              <FileText className="w-4 h-4" />
-              Widget Reports
-              <span className={clsx(
-                'px-2 py-0.5 text-xs rounded-full',
-                activeTab === 'widget' ? 'bg-purple-100 text-purple-700' : 'bg-white/20'
-              )}>
-                {reports.length}
-              </span>
+              <Plus className="w-5 h-5" />
+              Create {activeTab === 'widget' ? 'Widget' : 'Excel'} Report
             </button>
-            <button
-              onClick={() => setActiveTab('excel')}
-              className={clsx(
-                'flex items-center gap-2 px-4 py-2 rounded-xl font-medium transition-all',
-                activeTab === 'excel'
-                  ? 'bg-white text-emerald-700'
-                  : 'bg-white/10 text-white hover:bg-white/20'
-              )}
-            >
-              <FileSpreadsheet className="w-4 h-4" />
-              Excel Reports
-              <span className={clsx(
-                'px-2 py-0.5 text-xs rounded-full',
-                activeTab === 'excel' ? 'bg-emerald-100 text-emerald-700' : 'bg-white/20'
-              )}>
-                {excelReports.length}
-              </span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Search and Controls */}
-      <div className="max-w-7xl mx-auto">
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 mb-6 -mt-16 relative z-10">
-          <div className="flex items-center gap-4">
-            {/* Search */}
-            <div className="relative flex-1">
-              <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-              <input
-                type="text"
-                placeholder="Search reports by name..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-12 pr-4 py-3 bg-gray-50 border-0 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 text-gray-900 placeholder-gray-500"
-              />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 hover:bg-gray-200 rounded-full"
-                >
-                  <X className="w-4 h-4 text-gray-500" />
-                </button>
-              )}
-            </div>
-
-            {/* Filters Toggle */}
-            <button
-              onClick={() => setShowFilters(!showFilters)}
-              className={clsx(
-                'flex items-center gap-2 px-4 py-3 rounded-xl border transition-all',
-                showFilters
-                  ? 'bg-purple-50 border-purple-200 text-purple-700'
-                  : 'bg-gray-50 border-transparent text-gray-600 hover:bg-gray-100'
-              )}
-            >
-              <Filter className="w-5 h-5" />
-              <span className="hidden sm:inline">Filters</span>
-            </button>
-
-            {/* Sort */}
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
-              className="px-4 py-3 bg-gray-50 border-0 rounded-xl text-gray-600 focus:outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
-            >
-              <option value="updated">Recently Updated</option>
-              <option value="created">Recently Created</option>
-              <option value="name">Name (A-Z)</option>
-            </select>
-
-            {/* View Toggle */}
-            <div className="flex items-center bg-gray-100 rounded-xl p-1">
-              <button
-                onClick={() => setViewMode('grid')}
-                className={clsx(
-                  'p-2 rounded-lg transition-all',
-                  viewMode === 'grid' ? 'bg-white shadow-sm text-purple-600' : 'text-gray-500 hover:text-gray-700'
-                )}
-              >
-                <Grid3X3 className="w-5 h-5" />
-              </button>
-              <button
-                onClick={() => setViewMode('list')}
-                className={clsx(
-                  'p-2 rounded-lg transition-all',
-                  viewMode === 'list' ? 'bg-white shadow-sm text-purple-600' : 'text-gray-500 hover:text-gray-700'
-                )}
-              >
-                <List className="w-5 h-5" />
-              </button>
-            </div>
-          </div>
-
-          {/* Extended Filters */}
-          {showFilters && (
-            <div className="flex items-center gap-4 mt-4 pt-4 border-t border-gray-100">
-              <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={showArchived}
-                  onChange={(e) => setShowArchived(e.target.checked)}
-                  className="w-4 h-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
-                />
-                Show archived reports
-              </label>
-            </div>
           )}
         </div>
+      )
+    }
 
-        {/* Results Count */}
+    return (
+      <div className="space-y-8">
+        {/* Search results count */}
         {searchQuery && (
-          <div className="mb-4 text-sm text-gray-500">
-            Found {activeTab === 'widget' ? filteredReports.length : filteredExcelReports.length} report{(activeTab === 'widget' ? filteredReports.length : filteredExcelReports.length) !== 1 ? 's' : ''} matching "{searchQuery}"
+          <div className="text-sm text-slate-500">
+            Found {currentFilteredItems.length} report{currentFilteredItems.length !== 1 ? 's' : ''} matching "{searchQuery}"
           </div>
         )}
 
-        {/* Widget Reports Tab */}
-        {activeTab === 'widget' && (
-          <>
-            {isLoading ? (
-              <div className="flex flex-col items-center justify-center py-24">
-                <div className="w-12 h-12 border-3 border-purple-600 border-t-transparent rounded-full animate-spin" />
-                <p className="mt-4 text-gray-500">Loading reports...</p>
-              </div>
-            ) : filteredReports.length === 0 ? (
-              <div className="text-center py-16 bg-white rounded-2xl border border-gray-200">
-                <div className="w-20 h-20 bg-purple-100 rounded-2xl flex items-center justify-center mx-auto mb-6">
-                  <FileText className="w-10 h-10 text-purple-600" />
-                </div>
-                <h3 className="text-xl font-semibold text-gray-900 mb-2">
-                  {searchQuery ? 'No reports found' : 'No widget reports yet'}
-                </h3>
-                <p className="text-gray-500 mb-6 max-w-md mx-auto">
-                  {searchQuery
-                    ? `No reports match "${searchQuery}". Try a different search term.`
-                    : 'Create your first widget report to combine visualizations into shareable documents.'}
-                </p>
-                {!searchQuery && (
-                  <button
-                    onClick={() => navigate('/reports/new')}
-                    className="inline-flex items-center gap-2 px-6 py-3 bg-purple-600 text-white font-semibold rounded-xl hover:bg-purple-700 transition-colors"
-                  >
-                    <Plus className="w-5 h-5" />
-                    Create Widget Report
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-8">
-                {/* Active Reports */}
-                {activeReports.length > 0 && (
-                  <div>
-                    <h2 className="text-lg font-semibold text-gray-900 mb-4">
-                      Active Reports ({activeReports.length})
-                    </h2>
-                    <div className={clsx(
-                      viewMode === 'grid'
-                        ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5'
-                        : 'space-y-3'
-                    )}>
-                      {activeReports.map((report) => (
-                        <ReportCard
-                          key={report.id}
-                          report={report}
-                          viewMode={viewMode}
-                          isMenuOpen={menuOpenId === report.id && menuOpenType === 'widget'}
-                          onMenuToggle={() => {
-                            setMenuOpenId(menuOpenId === report.id ? null : report.id)
-                            setMenuOpenType('widget')
-                          }}
-                          onDelete={() => handleDeleteWidget(report)}
-                          onArchive={() => {
-                            archiveMutation.mutate({ id: report.id, archived: !report.is_archived })
-                            setMenuOpenId(null)
-                          }}
-                          onDuplicate={() => {
-                            duplicateMutation.mutate(report.id)
-                            setMenuOpenId(null)
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Archived Reports */}
-                {/* Archived Widget Reports */}
-                {showArchived && archivedReports.length > 0 && (
-                  <div>
-                    <h2 className="text-lg font-semibold text-gray-500 mb-4">
-                      Archived ({archivedReports.length})
-                    </h2>
-                    <div className={clsx(
-                      viewMode === 'grid'
-                        ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5'
-                        : 'space-y-3'
-                    )}>
-                      {archivedReports.map((report) => (
-                        <ReportCard
-                          key={report.id}
-                          report={report}
-                          viewMode={viewMode}
-                          isMenuOpen={menuOpenId === report.id && menuOpenType === 'widget'}
-                          onMenuToggle={() => {
-                            setMenuOpenId(menuOpenId === report.id ? null : report.id)
-                            setMenuOpenType('widget')
-                          }}
-                          onDelete={() => handleDeleteWidget(report)}
-                          onArchive={() => {
-                            archiveMutation.mutate({ id: report.id, archived: !report.is_archived })
-                            setMenuOpenId(null)
-                          }}
-                          onDuplicate={() => {
-                            duplicateMutation.mutate(report.id)
-                            setMenuOpenId(null)
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </>
+        {/* Active Items */}
+        {currentActiveItems.length > 0 && (
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900 mb-4">
+              Active Reports ({currentActiveItems.length})
+            </h2>
+            <div className={clsx(
+              viewMode === 'grid'
+                ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5'
+                : 'space-y-3'
+            )}>
+              {activeTab === 'widget'
+                ? (currentActiveItems as ReportListItem[]).map((report) => (
+                    <ReportCard
+                      key={report.id}
+                      report={report}
+                      viewMode={viewMode}
+                      isMenuOpen={menuOpenId === report.id && menuOpenType === 'widget'}
+                      onMenuToggle={() => {
+                        setMenuOpenId(menuOpenId === report.id ? null : report.id)
+                        setMenuOpenType('widget')
+                      }}
+                      onDelete={() => handleDeleteWidget(report)}
+                      onArchive={() => {
+                        archiveMutation.mutate({ id: report.id, archived: !report.is_archived })
+                        setMenuOpenId(null)
+                      }}
+                      onDuplicate={() => {
+                        duplicateMutation.mutate(report.id)
+                        setMenuOpenId(null)
+                      }}
+                    />
+                  ))
+                : (currentActiveItems as ExcelTemplateReportListItem[]).map((report) => (
+                    <ExcelReportCard
+                      key={report.id}
+                      report={report}
+                      viewMode={viewMode}
+                      isMenuOpen={menuOpenId === report.id && menuOpenType === 'excel'}
+                      onMenuToggle={() => {
+                        setMenuOpenId(menuOpenId === report.id ? null : report.id)
+                        setMenuOpenType('excel')
+                      }}
+                      onDelete={() => handleDeleteExcel(report)}
+                      onArchive={() => {
+                        archiveExcelMutation.mutate({ id: report.id, archived: !report.is_archived })
+                        setMenuOpenId(null)
+                      }}
+                      onDuplicate={() => {
+                        duplicateExcelMutation.mutate(report.id)
+                        setMenuOpenId(null)
+                      }}
+                    />
+                  ))
+              }
+            </div>
+          </div>
         )}
 
-        {/* Excel Reports Tab */}
-        {activeTab === 'excel' && (
-          <>
-            {isLoadingExcel ? (
-              <div className="flex flex-col items-center justify-center py-24">
-                <div className="w-12 h-12 border-3 border-emerald-600 border-t-transparent rounded-full animate-spin" />
-                <p className="mt-4 text-gray-500">Loading Excel reports...</p>
-              </div>
-            ) : filteredExcelReports.length === 0 ? (
-              <div className="text-center py-16 bg-white rounded-2xl border border-gray-200">
-                <div className="w-20 h-20 bg-emerald-100 rounded-2xl flex items-center justify-center mx-auto mb-6">
-                  <FileSpreadsheet className="w-10 h-10 text-emerald-600" />
-                </div>
-                <h3 className="text-xl font-semibold text-gray-900 mb-2">
-                  {searchQuery ? 'No Excel reports found' : 'No Excel reports yet'}
-                </h3>
-                <p className="text-gray-500 mb-6 max-w-md mx-auto">
-                  {searchQuery
-                    ? `No Excel reports match "${searchQuery}". Try a different search term.`
-                    : 'Create your first Excel report by uploading a template with placeholders.'}
-                </p>
-                {!searchQuery && (
-                  <button
-                    onClick={() => navigate('/excel-templates')}
-                    className="inline-flex items-center gap-2 px-6 py-3 bg-emerald-600 text-white font-semibold rounded-xl hover:bg-emerald-700 transition-colors"
-                  >
-                    <Plus className="w-5 h-5" />
-                    Create Excel Report
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-8">
-                {/* Active Excel Reports */}
-                {activeExcelReports.length > 0 && (
-                  <div>
-                    <h2 className="text-lg font-semibold text-gray-900 mb-4">
-                      Active Reports ({activeExcelReports.length})
-                    </h2>
-                    <div className={clsx(
-                      viewMode === 'grid'
-                        ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5'
-                        : 'space-y-3'
-                    )}>
-                      {activeExcelReports.map((report) => (
-                        <ExcelReportCard
-                          key={report.id}
-                          report={report}
-                          viewMode={viewMode}
-                          isMenuOpen={menuOpenId === report.id && menuOpenType === 'excel'}
-                          onMenuToggle={() => {
-                            setMenuOpenId(menuOpenId === report.id ? null : report.id)
-                            setMenuOpenType('excel')
-                          }}
-                          onDelete={() => handleDeleteExcel(report)}
-                          onArchive={() => {
-                            archiveExcelMutation.mutate({ id: report.id, archived: !report.is_archived })
-                            setMenuOpenId(null)
-                          }}
-                          onDuplicate={() => {
-                            duplicateExcelMutation.mutate(report.id)
-                            setMenuOpenId(null)
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Archived Excel Reports */}
-                {showArchived && archivedExcelReports.length > 0 && (
-                  <div>
-                    <h2 className="text-lg font-semibold text-gray-500 mb-4">
-                      Archived ({archivedExcelReports.length})
-                    </h2>
-                    <div className={clsx(
-                      viewMode === 'grid'
-                        ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5'
-                        : 'space-y-3'
-                    )}>
-                      {archivedExcelReports.map((report) => (
-                        <ExcelReportCard
-                          key={report.id}
-                          report={report}
-                          viewMode={viewMode}
-                          isMenuOpen={menuOpenId === report.id && menuOpenType === 'excel'}
-                          onMenuToggle={() => {
-                            setMenuOpenId(menuOpenId === report.id ? null : report.id)
-                            setMenuOpenType('excel')
-                          }}
-                          onDelete={() => handleDeleteExcel(report)}
-                          onArchive={() => {
-                            archiveExcelMutation.mutate({ id: report.id, archived: !report.is_archived })
-                            setMenuOpenId(null)
-                          }}
-                          onDuplicate={() => {
-                            duplicateExcelMutation.mutate(report.id)
-                            setMenuOpenId(null)
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </>
+        {/* Archived Items */}
+        {showArchived && currentArchivedItems.length > 0 && (
+          <div>
+            <h2 className="text-lg font-semibold text-slate-500 mb-4">
+              Archived ({currentArchivedItems.length})
+            </h2>
+            <div className={clsx(
+              viewMode === 'grid'
+                ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5'
+                : 'space-y-3'
+            )}>
+              {activeTab === 'widget'
+                ? (currentArchivedItems as ReportListItem[]).map((report) => (
+                    <ReportCard
+                      key={report.id}
+                      report={report}
+                      viewMode={viewMode}
+                      isMenuOpen={menuOpenId === report.id && menuOpenType === 'widget'}
+                      onMenuToggle={() => {
+                        setMenuOpenId(menuOpenId === report.id ? null : report.id)
+                        setMenuOpenType('widget')
+                      }}
+                      onDelete={() => handleDeleteWidget(report)}
+                      onArchive={() => {
+                        archiveMutation.mutate({ id: report.id, archived: !report.is_archived })
+                        setMenuOpenId(null)
+                      }}
+                      onDuplicate={() => {
+                        duplicateMutation.mutate(report.id)
+                        setMenuOpenId(null)
+                      }}
+                    />
+                  ))
+                : (currentArchivedItems as ExcelTemplateReportListItem[]).map((report) => (
+                    <ExcelReportCard
+                      key={report.id}
+                      report={report}
+                      viewMode={viewMode}
+                      isMenuOpen={menuOpenId === report.id && menuOpenType === 'excel'}
+                      onMenuToggle={() => {
+                        setMenuOpenId(menuOpenId === report.id ? null : report.id)
+                        setMenuOpenType('excel')
+                      }}
+                      onDelete={() => handleDeleteExcel(report)}
+                      onArchive={() => {
+                        archiveExcelMutation.mutate({ id: report.id, archived: !report.is_archived })
+                        setMenuOpenId(null)
+                      }}
+                      onDuplicate={() => {
+                        duplicateExcelMutation.mutate(report.id)
+                        setMenuOpenId(null)
+                      }}
+                    />
+                  ))
+              }
+            </div>
+          </div>
         )}
       </div>
+    )
+  }
+
+  return (
+    <>
+      <ListPageLayout
+        theme="reports"
+        title="Reports"
+        description="Build professional reports combining visualizations, tables, and insights for sharing"
+        icon={<FileText className="w-6 h-6" />}
+        primaryActionContent={HeroNewReportButton}
+        stats={stats}
+        toolbar={
+          <div className="space-y-4">
+            {/* Tab buttons */}
+            <div className="flex items-center gap-4">
+              {TabButtons}
+            </div>
+            {/* Toolbar */}
+            <ListPageToolbar
+              searchValue={searchQuery}
+              onSearchChange={setSearchQuery}
+              searchPlaceholder={`Search ${activeTab === 'widget' ? 'widget' : 'Excel'} reports...`}
+              sortValue={sortBy}
+              onSortChange={setSortBy}
+              sortOptions={sortOptions}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              focusColor="violet"
+              extraControls={ArchiveToggle}
+            />
+          </div>
+        }
+      >
+        {renderContent()}
+      </ListPageLayout>
 
       {/* Delete Confirmation Dialogs */}
       <DeleteConfirmDialog
@@ -668,10 +578,11 @@ export default function ReportList() {
         itemType="Excel report"
         isLoading={isDeleting}
       />
-    </div>
+    </>
   )
 }
 
+// Widget Report Card Component
 function ReportCard({
   report,
   viewMode,
@@ -700,31 +611,31 @@ function ReportCard({
       <div
         onClick={handleClick}
         className={clsx(
-          'flex items-center gap-4 bg-white rounded-xl border border-gray-200 hover:border-purple-300 hover:shadow-md p-4 transition-all group cursor-pointer',
+          'flex items-center gap-4 bg-white rounded-xl border border-slate-200 hover:border-violet-300 hover:shadow-md p-4 transition-all group cursor-pointer',
           report.is_archived && 'opacity-60'
         )}
       >
         {/* Preview Icon */}
-        <div className="w-14 h-14 bg-gradient-to-br from-purple-500 to-pink-600 rounded-xl flex items-center justify-center shrink-0">
+        <div className="w-14 h-14 bg-gradient-to-br from-violet-500 to-purple-600 rounded-xl flex items-center justify-center shrink-0">
           <FileText className="w-7 h-7 text-white" />
         </div>
 
         {/* Content */}
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
-            <h3 className="font-semibold text-gray-900 truncate group-hover:text-purple-600 transition-colors">
+            <h3 className="font-semibold text-slate-900 truncate group-hover:text-violet-600 transition-colors">
               {report.name}
             </h3>
             {report.is_public ? (
               <Globe className="w-4 h-4 text-green-500 shrink-0" />
             ) : (
-              <Lock className="w-4 h-4 text-gray-400 shrink-0" />
+              <Lock className="w-4 h-4 text-slate-400 shrink-0" />
             )}
           </div>
           {report.description && (
-            <p className="text-sm text-gray-500 truncate mt-0.5">{report.description}</p>
+            <p className="text-sm text-slate-500 truncate mt-0.5">{report.description}</p>
           )}
-          <div className="flex items-center gap-4 mt-2 text-xs text-gray-400">
+          <div className="flex items-center gap-4 mt-2 text-xs text-slate-400">
             <span className="flex items-center gap-1">
               <Layers className="w-3.5 h-3.5" />
               {report.block_count} block{report.block_count !== 1 ? 's' : ''}
@@ -743,9 +654,9 @@ function ReportCard({
               e.stopPropagation()
               onMenuToggle()
             }}
-            className="p-2 rounded-lg hover:bg-gray-100 transition-colors"
+            className="p-2 rounded-lg hover:bg-slate-100 transition-colors"
           >
-            <MoreVertical className="w-5 h-5 text-gray-400" />
+            <MoreVertical className="w-5 h-5 text-slate-400" />
           </button>
           {isMenuOpen && (
             <DropdownMenu
@@ -765,25 +676,25 @@ function ReportCard({
     <div
       onClick={handleClick}
       className={clsx(
-        'group relative bg-white rounded-2xl border border-gray-200 hover:border-purple-300 hover:shadow-lg transition-all cursor-pointer',
+        'group relative bg-white rounded-2xl border border-slate-200 hover:border-violet-300 hover:shadow-lg transition-all cursor-pointer',
         report.is_archived && 'opacity-60'
       )}
     >
       {/* Preview Area */}
-      <div className="h-36 bg-gradient-to-br from-gray-50 to-gray-100 relative overflow-hidden rounded-t-2xl">
+      <div className="h-36 bg-gradient-to-br from-slate-50 to-slate-100 relative overflow-hidden rounded-t-2xl">
         {/* Document Preview Pattern */}
         <div className="absolute inset-4 flex flex-col gap-2">
           {/* Header block */}
-          <div className="h-4 w-3/4 bg-gray-300 rounded opacity-50" />
-          <div className="h-2 w-1/2 bg-gray-200 rounded opacity-50" />
+          <div className="h-4 w-3/4 bg-slate-300 rounded opacity-50" />
+          <div className="h-2 w-1/2 bg-slate-200 rounded opacity-50" />
 
           {/* Content blocks */}
           <div className="flex-1 grid grid-cols-2 gap-2 mt-2">
-            <div className="bg-purple-200 rounded opacity-60" />
+            <div className="bg-violet-200 rounded opacity-60" />
             <div className="space-y-2">
-              <div className="h-2 bg-gray-200 rounded opacity-50" />
-              <div className="h-2 bg-gray-200 rounded opacity-50" />
-              <div className="h-2 w-3/4 bg-gray-200 rounded opacity-50" />
+              <div className="h-2 bg-slate-200 rounded opacity-50" />
+              <div className="h-2 bg-slate-200 rounded opacity-50" />
+              <div className="h-2 w-3/4 bg-slate-200 rounded opacity-50" />
             </div>
           </div>
 
@@ -797,7 +708,7 @@ function ReportCard({
 
         {/* Block Count Badge */}
         <div className="absolute top-3 left-3">
-          <span className="inline-flex items-center gap-1 px-2 py-1 bg-white/90 backdrop-blur-sm text-gray-700 text-xs font-medium rounded-full shadow-sm">
+          <span className="inline-flex items-center gap-1 px-2 py-1 bg-white/90 backdrop-blur-sm text-slate-700 text-xs font-medium rounded-full shadow-sm">
             <Layers className="w-3 h-3" />
             {report.block_count} blocks
           </span>
@@ -811,7 +722,7 @@ function ReportCard({
               Shared
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 text-gray-600 text-xs font-medium rounded-full">
+            <span className="inline-flex items-center gap-1 px-2 py-1 bg-slate-100 text-slate-600 text-xs font-medium rounded-full">
               <Lock className="w-3 h-3" />
               Private
             </span>
@@ -819,8 +730,8 @@ function ReportCard({
         </div>
 
         {/* Hover Overlay */}
-        <div className="absolute inset-0 bg-purple-600/0 group-hover:bg-purple-600/10 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
-          <span className="px-4 py-2 bg-white rounded-lg shadow-lg text-sm font-medium text-purple-600">
+        <div className="absolute inset-0 bg-violet-600/0 group-hover:bg-violet-600/10 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
+          <span className="px-4 py-2 bg-white rounded-lg shadow-lg text-sm font-medium text-violet-600">
             Open Report
           </span>
         </div>
@@ -830,11 +741,11 @@ function ReportCard({
       <div className="p-4">
         <div className="flex items-start justify-between gap-2">
           <div className="flex-1 min-w-0">
-            <h3 className="font-semibold text-gray-900 truncate group-hover:text-purple-600 transition-colors">
+            <h3 className="font-semibold text-slate-900 truncate group-hover:text-violet-600 transition-colors">
               {report.name}
             </h3>
             {report.description && (
-              <p className="text-sm text-gray-500 line-clamp-2 mt-1">{report.description}</p>
+              <p className="text-sm text-slate-500 line-clamp-2 mt-1">{report.description}</p>
             )}
           </div>
           <div className="relative shrink-0">
@@ -843,9 +754,9 @@ function ReportCard({
                 e.stopPropagation()
                 onMenuToggle()
               }}
-              className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors"
+              className="p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
             >
-              <MoreVertical className="w-5 h-5 text-gray-400" />
+              <MoreVertical className="w-5 h-5 text-slate-400" />
             </button>
             {isMenuOpen && (
               <DropdownMenu
@@ -860,8 +771,8 @@ function ReportCard({
         </div>
 
         {/* Meta Info */}
-        <div className="flex items-center gap-3 mt-4 pt-3 border-t border-gray-100">
-          <span className="inline-flex items-center gap-1.5 text-xs text-gray-500">
+        <div className="flex items-center gap-3 mt-4 pt-3 border-t border-slate-100">
+          <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
             <Calendar className="w-3.5 h-3.5" />
             {report.updated_at
               ? `Updated ${new Date(report.updated_at).toLocaleDateString()}`
@@ -891,15 +802,15 @@ function DropdownMenu({
   return (
     <>
       <div className="fixed inset-0 z-40" onClick={(e) => { e.stopPropagation(); onToggle() }} />
-      <div className="absolute right-0 top-full mt-1 w-48 bg-white rounded-xl shadow-xl border border-gray-200 py-1.5 z-50">
+      <div className="absolute right-0 top-full mt-1 w-48 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-50">
         <button
           onClick={(e) => {
             e.stopPropagation()
             navigate(`/reports/${report.id}`)
           }}
-          className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+          className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
         >
-          <Eye className="w-4 h-4 text-gray-400" />
+          <Eye className="w-4 h-4 text-slate-400" />
           View / Edit
         </button>
         <button
@@ -907,9 +818,9 @@ function DropdownMenu({
             e.stopPropagation()
             onDuplicate()
           }}
-          className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+          className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
         >
-          <Copy className="w-4 h-4 text-gray-400" />
+          <Copy className="w-4 h-4 text-slate-400" />
           Duplicate
         </button>
         <button
@@ -918,20 +829,20 @@ function DropdownMenu({
             navigator.clipboard.writeText(window.location.origin + `/reports/${report.id}`)
             onToggle()
           }}
-          className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+          className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
         >
-          <Link2 className="w-4 h-4 text-gray-400" />
+          <Link2 className="w-4 h-4 text-slate-400" />
           Copy Link
         </button>
-        <div className="my-1.5 border-t border-gray-100" />
+        <div className="my-1.5 border-t border-slate-100" />
         <button
           onClick={(e) => {
             e.stopPropagation()
             onArchive()
           }}
-          className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+          className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
         >
-          <Archive className="w-4 h-4 text-gray-400" />
+          <Archive className="w-4 h-4 text-slate-400" />
           {report.is_archived ? 'Restore' : 'Archive'}
         </button>
         <button
@@ -978,7 +889,7 @@ function ExcelReportCard({
       <div
         onClick={handleClick}
         className={clsx(
-          'flex items-center gap-4 bg-white rounded-xl border border-gray-200 hover:border-emerald-300 hover:shadow-md p-4 transition-all group cursor-pointer',
+          'flex items-center gap-4 bg-white rounded-xl border border-slate-200 hover:border-emerald-300 hover:shadow-md p-4 transition-all group cursor-pointer',
           report.is_archived && 'opacity-60'
         )}
       >
@@ -990,19 +901,19 @@ function ExcelReportCard({
         {/* Content */}
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
-            <h3 className="font-semibold text-gray-900 truncate group-hover:text-emerald-600 transition-colors">
+            <h3 className="font-semibold text-slate-900 truncate group-hover:text-emerald-600 transition-colors">
               {report.name}
             </h3>
             {report.is_public ? (
               <Globe className="w-4 h-4 text-green-500 shrink-0" />
             ) : (
-              <Lock className="w-4 h-4 text-gray-400 shrink-0" />
+              <Lock className="w-4 h-4 text-slate-400 shrink-0" />
             )}
           </div>
           {report.description && (
-            <p className="text-sm text-gray-500 truncate mt-0.5">{report.description}</p>
+            <p className="text-sm text-slate-500 truncate mt-0.5">{report.description}</p>
           )}
-          <div className="flex items-center gap-4 mt-2 text-xs text-gray-400">
+          <div className="flex items-center gap-4 mt-2 text-xs text-slate-400">
             <span className="flex items-center gap-1">
               <Layers className="w-3.5 h-3.5" />
               {report.mapped_count}/{report.placeholder_count} mapped
@@ -1021,9 +932,9 @@ function ExcelReportCard({
               e.stopPropagation()
               onMenuToggle()
             }}
-            className="p-2 rounded-lg hover:bg-gray-100 transition-colors"
+            className="p-2 rounded-lg hover:bg-slate-100 transition-colors"
           >
-            <MoreVertical className="w-5 h-5 text-gray-400" />
+            <MoreVertical className="w-5 h-5 text-slate-400" />
           </button>
           {isMenuOpen && (
             <ExcelDropdownMenu
@@ -1043,7 +954,7 @@ function ExcelReportCard({
     <div
       onClick={handleClick}
       className={clsx(
-        'group relative bg-white rounded-2xl border border-gray-200 hover:border-emerald-300 hover:shadow-lg transition-all cursor-pointer',
+        'group relative bg-white rounded-2xl border border-slate-200 hover:border-emerald-300 hover:shadow-lg transition-all cursor-pointer',
         report.is_archived && 'opacity-60'
       )}
     >
@@ -1063,10 +974,10 @@ function ExcelReportCard({
           <div className="flex-1 space-y-1">
             {[1, 2, 3, 4].map((i) => (
               <div key={i} className="flex gap-1">
-                <div className="h-3 w-8 bg-gray-200 rounded opacity-50" />
-                <div className="h-3 w-8 bg-gray-200 rounded opacity-50" />
-                <div className="h-3 w-8 bg-gray-200 rounded opacity-50" />
-                <div className="h-3 flex-1 bg-gray-200 rounded opacity-50" />
+                <div className="h-3 w-8 bg-slate-200 rounded opacity-50" />
+                <div className="h-3 w-8 bg-slate-200 rounded opacity-50" />
+                <div className="h-3 w-8 bg-slate-200 rounded opacity-50" />
+                <div className="h-3 flex-1 bg-slate-200 rounded opacity-50" />
               </div>
             ))}
           </div>
@@ -1083,7 +994,7 @@ function ExcelReportCard({
             'inline-flex items-center gap-1 px-2 py-1 backdrop-blur-sm text-xs font-medium rounded-full shadow-sm',
             report.mapped_count === report.placeholder_count && report.placeholder_count > 0
               ? 'bg-emerald-100 text-emerald-700'
-              : 'bg-white/90 text-gray-700'
+              : 'bg-white/90 text-slate-700'
           )}>
             <Layers className="w-3 h-3" />
             {report.mapped_count}/{report.placeholder_count} mapped
@@ -1098,7 +1009,7 @@ function ExcelReportCard({
               Shared
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 text-gray-600 text-xs font-medium rounded-full">
+            <span className="inline-flex items-center gap-1 px-2 py-1 bg-slate-100 text-slate-600 text-xs font-medium rounded-full">
               <Lock className="w-3 h-3" />
               Private
             </span>
@@ -1117,11 +1028,11 @@ function ExcelReportCard({
       <div className="p-4">
         <div className="flex items-start justify-between gap-2">
           <div className="flex-1 min-w-0">
-            <h3 className="font-semibold text-gray-900 truncate group-hover:text-emerald-600 transition-colors">
+            <h3 className="font-semibold text-slate-900 truncate group-hover:text-emerald-600 transition-colors">
               {report.name}
             </h3>
             {report.template_filename && (
-              <p className="text-sm text-gray-500 truncate mt-0.5">
+              <p className="text-sm text-slate-500 truncate mt-0.5">
                 Template: {report.template_filename}
               </p>
             )}
@@ -1132,9 +1043,9 @@ function ExcelReportCard({
                 e.stopPropagation()
                 onMenuToggle()
               }}
-              className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors"
+              className="p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
             >
-              <MoreVertical className="w-5 h-5 text-gray-400" />
+              <MoreVertical className="w-5 h-5 text-slate-400" />
             </button>
             {isMenuOpen && (
               <ExcelDropdownMenu
@@ -1149,8 +1060,8 @@ function ExcelReportCard({
         </div>
 
         {/* Meta Info */}
-        <div className="flex items-center gap-3 mt-4 pt-3 border-t border-gray-100">
-          <span className="inline-flex items-center gap-1.5 text-xs text-gray-500">
+        <div className="flex items-center gap-3 mt-4 pt-3 border-t border-slate-100">
+          <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
             <Calendar className="w-3.5 h-3.5" />
             {report.updated_at
               ? `Updated ${new Date(report.updated_at).toLocaleDateString()}`
@@ -1180,15 +1091,15 @@ function ExcelDropdownMenu({
   return (
     <>
       <div className="fixed inset-0 z-40" onClick={(e) => { e.stopPropagation(); onToggle() }} />
-      <div className="absolute right-0 top-full mt-1 w-48 bg-white rounded-xl shadow-xl border border-gray-200 py-1.5 z-50">
+      <div className="absolute right-0 top-full mt-1 w-48 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-50">
         <button
           onClick={(e) => {
             e.stopPropagation()
             navigate(`/excel-reports/${report.id}`)
           }}
-          className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+          className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
         >
-          <Eye className="w-4 h-4 text-gray-400" />
+          <Eye className="w-4 h-4 text-slate-400" />
           View / Edit
         </button>
         <button
@@ -1196,9 +1107,9 @@ function ExcelDropdownMenu({
             e.stopPropagation()
             onDuplicate()
           }}
-          className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+          className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
         >
-          <Copy className="w-4 h-4 text-gray-400" />
+          <Copy className="w-4 h-4 text-slate-400" />
           Duplicate
         </button>
         <button
@@ -1207,20 +1118,20 @@ function ExcelDropdownMenu({
             navigator.clipboard.writeText(window.location.origin + `/excel-reports/${report.id}`)
             onToggle()
           }}
-          className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+          className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
         >
-          <Link2 className="w-4 h-4 text-gray-400" />
+          <Link2 className="w-4 h-4 text-slate-400" />
           Copy Link
         </button>
-        <div className="my-1.5 border-t border-gray-100" />
+        <div className="my-1.5 border-t border-slate-100" />
         <button
           onClick={(e) => {
             e.stopPropagation()
             onArchive()
           }}
-          className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+          className="flex items-center gap-2.5 w-full px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
         >
-          <Archive className="w-4 h-4 text-gray-400" />
+          <Archive className="w-4 h-4 text-slate-400" />
           {report.is_archived ? 'Restore' : 'Archive'}
         </button>
         <button

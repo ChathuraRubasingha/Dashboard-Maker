@@ -205,7 +205,9 @@ def generate_excel_with_data(
         viz_id = mapping.get("visualization_id")
         sheet_name = mapping.get("sheet_name")
         start_cell = mapping.get("start_cell", "A1")
-        columns = mapping.get("columns", [])
+        # Filter to only include visible columns (visible defaults to True if not specified)
+        all_columns = mapping.get("columns", [])
+        columns = [col for col in all_columns if col.get("visible", True) is not False]
         include_header = mapping.get("include_header", True)
 
         if viz_id not in visualization_data:

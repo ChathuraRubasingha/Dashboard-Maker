@@ -1,9 +1,8 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Plus,
-  Search,
   MoreVertical,
   Trash2,
   Archive,
@@ -19,12 +18,7 @@ import {
   Eye,
   Lock,
   Filter,
-  Grid3X3,
-  List,
   ChevronDown,
-  X,
-  Sparkles,
-  TrendingUp,
   Clock,
   ArchiveRestore,
   Edit3,
@@ -34,6 +28,13 @@ import clsx from 'clsx'
 import { visualizationService } from '../services/visualizationService'
 import { DeleteConfirmDialog } from '../components/ui/ConfirmDialog'
 import { useToast } from '../components/ui/Toast'
+import {
+  ListPageLayout,
+  ListPageToolbar,
+  ListPageSkeleton,
+  type ViewMode,
+  type SortOption,
+} from '../components/composite/ListPageLayout'
 import type { Visualization, VisualizationType } from '../types'
 
 const VISUALIZATION_ICONS: Record<VisualizationType, React.ReactNode> = {
@@ -72,8 +73,6 @@ const VISUALIZATION_COLORS: Record<VisualizationType, { bg: string; text: string
   composed: { bg: 'bg-amber-100', text: 'text-amber-600', gradient: 'from-amber-400 to-amber-600' },
 }
 
-type SortOption = 'newest' | 'oldest' | 'name' | 'type'
-type ViewMode = 'grid' | 'list'
 type TypeFilter = 'all' | VisualizationType
 
 export default function VisualizationList() {
@@ -84,10 +83,9 @@ export default function VisualizationList() {
   const [searchQuery, setSearchQuery] = useState('')
   const [showArchived, setShowArchived] = useState(false)
   const [menuOpenId, setMenuOpenId] = useState<number | null>(null)
-  const [sortBy, setSortBy] = useState<SortOption>('newest')
+  const [sortBy, setSortBy] = useState<SortOption>('updated')
   const [viewMode, setViewMode] = useState<ViewMode>('grid')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
-  const [showSortDropdown, setShowSortDropdown] = useState(false)
   const [showTypeDropdown, setShowTypeDropdown] = useState(false)
 
   // Delete confirmation state
@@ -142,39 +140,60 @@ export default function VisualizationList() {
   }
 
   // Filter and sort visualizations
-  const filteredVisualizations = visualizations
-    .filter((v) => v.name.toLowerCase().includes(searchQuery.toLowerCase()))
-    .filter((v) => typeFilter === 'all' || v.visualization_type === typeFilter)
-    .sort((a, b) => {
-      switch (sortBy) {
-        case 'newest':
-          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-        case 'oldest':
-          return new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-        case 'name':
-          return a.name.localeCompare(b.name)
-        case 'type':
-          return a.visualization_type.localeCompare(b.visualization_type)
-        default:
-          return 0
-      }
-    })
+  const { activeVisualizations, archivedVisualizations } = useMemo(() => {
+    const filtered = visualizations
+      .filter((v) => v.name.toLowerCase().includes(searchQuery.toLowerCase()))
+      .filter((v) => typeFilter === 'all' || v.visualization_type === typeFilter)
+      .sort((a, b) => {
+        switch (sortBy) {
+          case 'created':
+            return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+          case 'name':
+            return a.name.localeCompare(b.name)
+          case 'updated':
+          default:
+            return new Date(b.updated_at || b.created_at).getTime() - new Date(a.updated_at || a.created_at).getTime()
+        }
+      })
 
-  // Separate active and archived
-  const activeVisualizations = filteredVisualizations.filter((v) => !v.is_archived)
-  const archivedVisualizations = filteredVisualizations.filter((v) => v.is_archived)
+    return {
+      activeVisualizations: filtered.filter((v) => !v.is_archived),
+      archivedVisualizations: filtered.filter((v) => v.is_archived),
+    }
+  }, [visualizations, searchQuery, sortBy, typeFilter])
 
   // Stats
-  const totalCount = visualizations.length
-  const chartCount = visualizations.filter((v) => v.visualization_type !== 'table').length
-  const tableCount = visualizations.filter((v) => v.visualization_type === 'table').length
-  const archivedCount = visualizations.filter((v) => v.is_archived).length
+  const stats = [
+    {
+      label: 'Total',
+      value: visualizations.length,
+      icon: <Layers className="w-5 h-5" />,
+      color: 'emerald' as const,
+    },
+    {
+      label: 'Charts',
+      value: visualizations.filter((v) => v.visualization_type !== 'table').length,
+      icon: <BarChart3 className="w-5 h-5" />,
+      color: 'teal' as const,
+    },
+    {
+      label: 'Tables',
+      value: visualizations.filter((v) => v.visualization_type === 'table').length,
+      icon: <Table className="w-5 h-5" />,
+      color: 'violet' as const,
+    },
+    {
+      label: 'Archived',
+      value: visualizations.filter((v) => v.is_archived).length,
+      icon: <Archive className="w-5 h-5" />,
+      color: 'amber' as const,
+    },
+  ]
 
-  const sortOptions: { value: SortOption; label: string }[] = [
-    { value: 'newest', label: 'Newest First' },
-    { value: 'oldest', label: 'Oldest First' },
-    { value: 'name', label: 'Name A-Z' },
-    { value: 'type', label: 'Type' },
+  const sortOptions = [
+    { value: 'updated' as const, label: 'Last modified', icon: Clock },
+    { value: 'created' as const, label: 'Date created', icon: Clock },
+    { value: 'name' as const, label: 'Name', icon: BarChart3 },
   ]
 
   const typeOptions: { value: TypeFilter; label: string }[] = [
@@ -190,237 +209,105 @@ export default function VisualizationList() {
     { value: 'composed', label: 'Composed Charts' },
   ]
 
+  // Extra controls: Type filter and Archive toggle
+  const extraControls = (
+    <div className="flex items-center gap-2">
+      {/* Type Filter Dropdown */}
+      <div className="relative">
+        <button
+          onClick={() => setShowTypeDropdown(!showTypeDropdown)}
+          className={clsx(
+            'flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all shadow-sm border',
+            typeFilter !== 'all'
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+          )}
+        >
+          <Filter className="w-4 h-4" />
+          <span>{typeOptions.find((o) => o.value === typeFilter)?.label}</span>
+          <ChevronDown className={clsx('w-4 h-4 transition-transform', showTypeDropdown && 'rotate-180')} />
+        </button>
+        {showTypeDropdown && (
+          <>
+            <div className="fixed inset-0 z-40" onClick={() => setShowTypeDropdown(false)} />
+            <div className="absolute left-0 top-full mt-2 w-48 bg-white rounded-xl shadow-xl border border-slate-200 py-1 z-50">
+              {typeOptions.map((option) => (
+                <button
+                  key={option.value}
+                  onClick={() => {
+                    setTypeFilter(option.value)
+                    setShowTypeDropdown(false)
+                  }}
+                  className={clsx(
+                    'w-full px-4 py-2.5 text-sm text-left transition-colors',
+                    typeFilter === option.value
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'text-slate-600 hover:bg-slate-50'
+                  )}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Archive Toggle */}
+      <button
+        onClick={() => setShowArchived(!showArchived)}
+        className={clsx(
+          'flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all shadow-sm border',
+          showArchived
+            ? 'bg-amber-100 text-amber-700 border-amber-200'
+            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+        )}
+      >
+        <Archive className="w-4 h-4" />
+        {showArchived ? 'Showing Archived' : 'Show Archived'}
+      </button>
+    </div>
+  )
+
   return (
-    <div className="space-y-6">
-      {/* Hero Header */}
-      <div className="relative overflow-hidden bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 rounded-2xl">
-        <div className="absolute inset-0 bg-grid-white/10" />
-        <div className="absolute top-0 right-0 w-96 h-96 bg-white/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2" />
-        <div className="absolute bottom-0 left-0 w-64 h-64 bg-teal-400/20 rounded-full blur-2xl translate-y-1/2 -translate-x-1/2" />
-
-        <div className="relative px-6 py-8 sm:px-8 sm:py-10">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6">
-            <div>
-              <div className="flex items-center gap-3 mb-2">
-                <div className="p-2.5 bg-white/20 backdrop-blur-sm rounded-xl">
-                  <BarChart3 className="w-6 h-6 text-white" />
-                </div>
-                <h1 className="text-2xl sm:text-3xl font-bold text-white">Visualizations</h1>
-              </div>
-              <p className="text-emerald-100 max-w-lg">
-                Create, manage, and explore your data visualizations. Build charts and tables from your queries.
-              </p>
-            </div>
-            <button
-              onClick={() => navigate('/query-builder')}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-white text-emerald-600 font-medium rounded-xl hover:bg-emerald-50 transition-colors shadow-lg shadow-emerald-900/20"
-            >
-              <Plus className="w-5 h-5" />
-              New Visualization
-            </button>
-          </div>
-
-          {/* Stats */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-8">
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl px-4 py-3">
-              <div className="flex items-center gap-2 text-emerald-200 text-sm mb-1">
-                <Layers className="w-4 h-4" />
-                Total
-              </div>
-              <div className="text-2xl font-bold text-white">{totalCount}</div>
-            </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl px-4 py-3">
-              <div className="flex items-center gap-2 text-emerald-200 text-sm mb-1">
-                <BarChart3 className="w-4 h-4" />
-                Charts
-              </div>
-              <div className="text-2xl font-bold text-white">{chartCount}</div>
-            </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl px-4 py-3">
-              <div className="flex items-center gap-2 text-emerald-200 text-sm mb-1">
-                <Table className="w-4 h-4" />
-                Tables
-              </div>
-              <div className="text-2xl font-bold text-white">{tableCount}</div>
-            </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl px-4 py-3">
-              <div className="flex items-center gap-2 text-emerald-200 text-sm mb-1">
-                <Archive className="w-4 h-4" />
-                Archived
-              </div>
-              <div className="text-2xl font-bold text-white">{archivedCount}</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Search and Controls Bar */}
-      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
-        <div className="flex flex-col sm:flex-row gap-4">
-          {/* Search Input */}
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Search visualizations..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-10 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent focus:bg-white transition-all"
-            />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 hover:bg-gray-200 rounded-full transition-colors"
-              >
-                <X className="w-4 h-4 text-gray-400" />
-              </button>
-            )}
-          </div>
-
-          {/* Controls */}
-          <div className="flex items-center gap-2 flex-wrap">
-            {/* Type Filter Dropdown */}
-            <div className="relative">
-              <button
-                onClick={() => {
-                  setShowTypeDropdown(!showTypeDropdown)
-                  setShowSortDropdown(false)
-                }}
-                className={clsx(
-                  'flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors border',
-                  typeFilter !== 'all'
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
-                )}
-              >
-                <Filter className="w-4 h-4" />
-                <span className="hidden sm:inline">
-                  {typeOptions.find((o) => o.value === typeFilter)?.label}
-                </span>
-                <ChevronDown className="w-4 h-4" />
-              </button>
-              {showTypeDropdown && (
-                <>
-                  <div className="fixed inset-0 z-10" onClick={() => setShowTypeDropdown(false)} />
-                  <div className="absolute left-0 mt-2 w-48 bg-white rounded-xl shadow-lg border border-gray-200 py-1 z-20">
-                    {typeOptions.map((option) => (
-                      <button
-                        key={option.value}
-                        onClick={() => {
-                          setTypeFilter(option.value)
-                          setShowTypeDropdown(false)
-                        }}
-                        className={clsx(
-                          'w-full px-4 py-2 text-sm text-left transition-colors',
-                          typeFilter === option.value
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'text-gray-700 hover:bg-gray-50'
-                        )}
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-
-            {/* Sort Dropdown */}
-            <div className="relative">
-              <button
-                onClick={() => {
-                  setShowSortDropdown(!showSortDropdown)
-                  setShowTypeDropdown(false)
-                }}
-                className="flex items-center gap-2 px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-600 hover:bg-gray-100 transition-colors"
-              >
-                <TrendingUp className="w-4 h-4" />
-                <span className="hidden sm:inline">{sortOptions.find((o) => o.value === sortBy)?.label}</span>
-                <ChevronDown className="w-4 h-4" />
-              </button>
-              {showSortDropdown && (
-                <>
-                  <div className="fixed inset-0 z-10" onClick={() => setShowSortDropdown(false)} />
-                  <div className="absolute right-0 mt-2 w-40 bg-white rounded-xl shadow-lg border border-gray-200 py-1 z-20">
-                    {sortOptions.map((option) => (
-                      <button
-                        key={option.value}
-                        onClick={() => {
-                          setSortBy(option.value)
-                          setShowSortDropdown(false)
-                        }}
-                        className={clsx(
-                          'w-full px-4 py-2 text-sm text-left transition-colors',
-                          sortBy === option.value
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'text-gray-700 hover:bg-gray-50'
-                        )}
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-
-            {/* Archived Toggle */}
-            <button
-              onClick={() => setShowArchived(!showArchived)}
-              className={clsx(
-                'flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors border',
-                showArchived
-                  ? 'bg-amber-50 text-amber-700 border-amber-200'
-                  : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
-              )}
-            >
-              <Archive className="w-4 h-4" />
-              <span className="hidden sm:inline">Archived</span>
-            </button>
-
-            {/* Divider */}
-            <div className="w-px h-8 bg-gray-200 hidden sm:block" />
-
-            {/* View Mode Toggle */}
-            <div className="flex items-center bg-gray-100 rounded-lg p-1">
-              <button
-                onClick={() => setViewMode('grid')}
-                className={clsx(
-                  'p-2 rounded-md transition-colors',
-                  viewMode === 'grid' ? 'bg-white text-emerald-600 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-                )}
-              >
-                <Grid3X3 className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => setViewMode('list')}
-                className={clsx(
-                  'p-2 rounded-md transition-colors',
-                  viewMode === 'list' ? 'bg-white text-emerald-600 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-                )}
-              >
-                <List className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
+    <ListPageLayout
+      theme="visualizations"
+      title="Visualizations"
+      description="Create, manage, and explore your data visualizations. Build charts and tables from your queries."
+      icon={<BarChart3 className="w-6 h-6" />}
+      primaryAction={{
+        label: 'New Visualization',
+        icon: <Plus className="w-5 h-5" />,
+        onClick: () => navigate('/query-builder'),
+      }}
+      stats={stats}
+      toolbar={
+        <ListPageToolbar
+          searchValue={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder="Search visualizations..."
+          sortValue={sortBy}
+          onSortChange={setSortBy}
+          sortOptions={sortOptions}
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
+          focusColor="emerald"
+          extraControls={extraControls}
+        />
+      }
+    >
       {/* Content */}
       {isLoading ? (
-        <div className="flex items-center justify-center py-20">
-          <div className="flex flex-col items-center gap-4">
-            <div className="w-12 h-12 border-3 border-emerald-600 border-t-transparent rounded-full animate-spin" />
-            <p className="text-gray-500 text-sm">Loading visualizations...</p>
+        <ListPageSkeleton viewMode={viewMode} count={8} />
+      ) : activeVisualizations.length === 0 && archivedVisualizations.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-20">
+          <div className="w-24 h-24 bg-gradient-to-br from-slate-100 to-slate-200 rounded-3xl flex items-center justify-center mb-6">
+            <BarChart3 className="w-12 h-12 text-slate-400" />
           </div>
-        </div>
-      ) : filteredVisualizations.length === 0 ? (
-        <div className="text-center py-16 bg-white rounded-2xl border border-gray-200">
-          <div className="w-16 h-16 bg-emerald-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
-            <BarChart3 className="w-8 h-8 text-emerald-600" />
-          </div>
-          <h3 className="text-xl font-semibold text-gray-900 mb-2">No visualizations found</h3>
-          <p className="text-gray-500 mb-6 max-w-sm mx-auto">
+          <h3 className="text-xl font-semibold text-slate-900 mb-2">
+            {searchQuery || typeFilter !== 'all' ? 'No visualizations found' : 'No visualizations yet'}
+          </h3>
+          <p className="text-slate-500 mb-6 text-center max-w-md">
             {searchQuery || typeFilter !== 'all'
               ? 'Try adjusting your search or filters'
               : 'Create your first visualization using the Query Builder'}
@@ -428,7 +315,7 @@ export default function VisualizationList() {
           {!searchQuery && typeFilter === 'all' && (
             <button
               onClick={() => navigate('/query-builder')}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-emerald-600 text-white font-medium rounded-xl hover:bg-emerald-700 transition-colors"
+              className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-semibold rounded-xl shadow-lg shadow-emerald-500/25 hover:shadow-emerald-500/40 transition-all"
             >
               <Plus className="w-5 h-5" />
               Create Visualization
@@ -439,99 +326,63 @@ export default function VisualizationList() {
         <div className="space-y-8">
           {/* Active Visualizations */}
           {activeVisualizations.length > 0 && (
-            <div>
-              <div className="flex items-center gap-2 mb-4">
-                <Sparkles className="w-5 h-5 text-emerald-600" />
-                <h2 className="text-lg font-semibold text-gray-900">
-                  Active Visualizations
-                </h2>
-                <span className="px-2 py-0.5 bg-emerald-100 text-emerald-700 text-xs font-medium rounded-full">
-                  {activeVisualizations.length}
-                </span>
-              </div>
-
-              {viewMode === 'grid' ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                  {activeVisualizations.map((visualization) => (
-                    <VisualizationCard
-                      key={visualization.id}
-                      visualization={visualization}
-                      isMenuOpen={menuOpenId === visualization.id}
-                      onMenuToggle={() => setMenuOpenId(menuOpenId === visualization.id ? null : visualization.id)}
-                      onDelete={() => handleDelete(visualization)}
-                      onArchive={() => {
-                        archiveMutation.mutate({ id: visualization.id, archived: !visualization.is_archived })
-                        setMenuOpenId(null)
-                      }}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-                  {activeVisualizations.map((visualization, index) => (
-                    <VisualizationListItem
-                      key={visualization.id}
-                      visualization={visualization}
-                      isLast={index === activeVisualizations.length - 1}
-                      isMenuOpen={menuOpenId === visualization.id}
-                      onMenuToggle={() => setMenuOpenId(menuOpenId === visualization.id ? null : visualization.id)}
-                      onDelete={() => handleDelete(visualization)}
-                      onArchive={() => {
-                        archiveMutation.mutate({ id: visualization.id, archived: !visualization.is_archived })
-                        setMenuOpenId(null)
-                      }}
-                    />
-                  ))}
-                </div>
+            <div
+              className={clsx(
+                viewMode === 'grid'
+                  ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5'
+                  : 'space-y-3'
               )}
+            >
+              {activeVisualizations.map((visualization) => (
+                <VisualizationCard
+                  key={visualization.id}
+                  visualization={visualization}
+                  viewMode={viewMode}
+                  isMenuOpen={menuOpenId === visualization.id}
+                  onMenuToggle={() => setMenuOpenId(menuOpenId === visualization.id ? null : visualization.id)}
+                  onDelete={() => handleDelete(visualization)}
+                  onArchive={() => {
+                    archiveMutation.mutate({ id: visualization.id, archived: !visualization.is_archived })
+                    setMenuOpenId(null)
+                  }}
+                />
+              ))}
             </div>
           )}
 
           {/* Archived Visualizations */}
           {showArchived && archivedVisualizations.length > 0 && (
             <div>
-              <div className="flex items-center gap-2 mb-4">
-                <Archive className="w-5 h-5 text-gray-400" />
-                <h2 className="text-lg font-semibold text-gray-500">Archived</h2>
-                <span className="px-2 py-0.5 bg-gray-100 text-gray-600 text-xs font-medium rounded-full">
+              <div className="flex items-center gap-3 mb-4">
+                <Archive className="w-5 h-5 text-slate-400" />
+                <h2 className="text-lg font-semibold text-slate-700">Archived</h2>
+                <span className="px-2 py-0.5 bg-slate-100 text-slate-600 text-xs font-medium rounded-full">
                   {archivedVisualizations.length}
                 </span>
               </div>
-
-              {viewMode === 'grid' ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                  {archivedVisualizations.map((visualization) => (
-                    <VisualizationCard
-                      key={visualization.id}
-                      visualization={visualization}
-                      isMenuOpen={menuOpenId === visualization.id}
-                      onMenuToggle={() => setMenuOpenId(menuOpenId === visualization.id ? null : visualization.id)}
-                      onDelete={() => handleDelete(visualization)}
-                      onArchive={() => {
-                        archiveMutation.mutate({ id: visualization.id, archived: !visualization.is_archived })
-                        setMenuOpenId(null)
-                      }}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <div className="bg-white rounded-xl border border-gray-200 overflow-hidden opacity-75">
-                  {archivedVisualizations.map((visualization, index) => (
-                    <VisualizationListItem
-                      key={visualization.id}
-                      visualization={visualization}
-                      isLast={index === archivedVisualizations.length - 1}
-                      isMenuOpen={menuOpenId === visualization.id}
-                      onMenuToggle={() => setMenuOpenId(menuOpenId === visualization.id ? null : visualization.id)}
-                      onDelete={() => handleDelete(visualization)}
-                      onArchive={() => {
-                        archiveMutation.mutate({ id: visualization.id, archived: !visualization.is_archived })
-                        setMenuOpenId(null)
-                      }}
-                    />
-                  ))}
-                </div>
-              )}
+              <div
+                className={clsx(
+                  viewMode === 'grid'
+                    ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5'
+                    : 'space-y-3',
+                  'opacity-75'
+                )}
+              >
+                {archivedVisualizations.map((visualization) => (
+                  <VisualizationCard
+                    key={visualization.id}
+                    visualization={visualization}
+                    viewMode={viewMode}
+                    isMenuOpen={menuOpenId === visualization.id}
+                    onMenuToggle={() => setMenuOpenId(menuOpenId === visualization.id ? null : visualization.id)}
+                    onDelete={() => handleDelete(visualization)}
+                    onArchive={() => {
+                      archiveMutation.mutate({ id: visualization.id, archived: !visualization.is_archived })
+                      setMenuOpenId(null)
+                    }}
+                  />
+                ))}
+              </div>
             </div>
           )}
         </div>
@@ -546,7 +397,7 @@ export default function VisualizationList() {
         itemType="visualization"
         isLoading={isDeleting}
       />
-    </div>
+    </ListPageLayout>
   )
 }
 
@@ -590,7 +441,6 @@ function VisualizationPreview({ type }: { type: VisualizationType }) {
             d="M5,40 L20,30 L35,35 L50,20 L65,25 L80,15 L95,22 L95,50 L5,50 Z"
             fill="url(#lineAreaGradient)"
           />
-          {/* Data points */}
           {[[5,40], [20,30], [35,35], [50,20], [65,25], [80,15], [95,22]].map(([x, y], i) => (
             <circle key={i} cx={x} cy={y} r="3" fill="#10b981" />
           ))}
@@ -609,14 +459,8 @@ function VisualizationPreview({ type }: { type: VisualizationType }) {
               <stop offset="100%" stopColor="#c084fc" stopOpacity="0.05" />
             </linearGradient>
           </defs>
-          <path
-            d="M5,45 Q20,40 35,30 T65,25 T95,35 L95,50 L5,50 Z"
-            fill="url(#areaGradient1)"
-          />
-          <path
-            d="M5,40 Q20,35 35,38 T65,30 T95,28 L95,50 L5,50 Z"
-            fill="url(#areaGradient2)"
-          />
+          <path d="M5,45 Q20,40 35,30 T65,25 T95,35 L95,50 L5,50 Z" fill="url(#areaGradient1)" />
+          <path d="M5,40 Q20,35 35,38 T65,30 T95,28 L95,50 L5,50 Z" fill="url(#areaGradient2)" />
           <path d="M5,45 Q20,40 35,30 T65,25 T95,35" fill="none" stroke="#a855f7" strokeWidth="2" />
           <path d="M5,40 Q20,35 35,38 T65,30 T95,28" fill="none" stroke="#c084fc" strokeWidth="2" />
         </svg>
@@ -641,10 +485,8 @@ function VisualizationPreview({ type }: { type: VisualizationType }) {
               <stop offset="100%" stopColor="#0891b2" />
             </linearGradient>
           </defs>
-          {/* Grid lines */}
           <line x1="10" y1="50" x2="90" y2="50" stroke="#e5e7eb" strokeWidth="1" />
           <line x1="10" y1="50" x2="10" y2="10" stroke="#e5e7eb" strokeWidth="1" />
-          {/* Scatter points */}
           {[[15,42], [25,35], [30,38], [40,28], [45,32], [55,22], [60,25], [70,18], [75,28], [85,15]].map(([x, y], i) => (
             <circle key={i} cx={x} cy={y} r={4 + Math.random() * 2} fill="url(#scatterGradient)" opacity="0.8" />
           ))}
@@ -659,7 +501,6 @@ function VisualizationPreview({ type }: { type: VisualizationType }) {
               <stop offset="100%" stopColor="#4f46e5" stopOpacity="0.1" />
             </linearGradient>
           </defs>
-          {/* Background hexagon */}
           {[0.33, 0.66, 1].map((scale, i) => (
             <polygon
               key={i}
@@ -671,14 +512,7 @@ function VisualizationPreview({ type }: { type: VisualizationType }) {
               style={{ transformOrigin: '50px 50px' }}
             />
           ))}
-          {/* Data polygon */}
-          <polygon
-            points="50,22 78,38 72,68 50,78 28,60 32,35"
-            fill="url(#radarGradient)"
-            stroke="#6366f1"
-            strokeWidth="2"
-          />
-          {/* Data points */}
+          <polygon points="50,22 78,38 72,68 50,78 28,60 32,35" fill="url(#radarGradient)" stroke="#6366f1" strokeWidth="2" />
           {[[50,22], [78,38], [72,68], [50,78], [28,60], [32,35]].map(([x, y], i) => (
             <circle key={i} cx={x} cy={y} r="3" fill="#6366f1" />
           ))}
@@ -688,10 +522,10 @@ function VisualizationPreview({ type }: { type: VisualizationType }) {
       return (
         <div className="flex flex-col items-center justify-center h-full px-6 py-3 gap-1">
           {[
-            { width: '100%', color: 'from-rose-400 to-rose-500', label: '' },
-            { width: '80%', color: 'from-rose-500 to-rose-600', label: '' },
-            { width: '55%', color: 'from-rose-600 to-rose-700', label: '' },
-            { width: '35%', color: 'from-rose-700 to-rose-800', label: '' },
+            { width: '100%', color: 'from-rose-400 to-rose-500' },
+            { width: '80%', color: 'from-rose-500 to-rose-600' },
+            { width: '55%', color: 'from-rose-600 to-rose-700' },
+            { width: '35%', color: 'from-rose-700 to-rose-800' },
           ].map((stage, i) => (
             <div
               key={i}
@@ -710,19 +544,10 @@ function VisualizationPreview({ type }: { type: VisualizationType }) {
               <stop offset="100%" stopColor="#f59e0b" />
             </linearGradient>
           </defs>
-          {/* Bars */}
           {[[12, 30], [28, 38], [44, 25], [60, 42], [76, 32]].map(([x, h], i) => (
             <rect key={i} x={x} y={50-h} width="10" height={h} fill="url(#composedBarGradient)" rx="2" />
           ))}
-          {/* Line overlay */}
-          <path
-            d="M17,25 L33,18 L49,30 L65,12 L81,22"
-            fill="none"
-            stroke="#ef4444"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          <path d="M17,25 L33,18 L49,30 L65,12 L81,22" fill="none" stroke="#ef4444" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
           {[[17,25], [33,18], [49,30], [65,12], [81,22]].map(([x, y], i) => (
             <circle key={i} cx={x} cy={y} r="3" fill="#ef4444" />
           ))}
@@ -731,13 +556,11 @@ function VisualizationPreview({ type }: { type: VisualizationType }) {
     case 'table':
       return (
         <div className="flex flex-col h-full px-4 py-3 justify-center">
-          {/* Header row */}
           <div className="flex gap-2 mb-2">
             <div className="h-2.5 bg-slate-400 rounded w-1/4" />
             <div className="h-2.5 bg-slate-400 rounded w-1/3" />
             <div className="h-2.5 bg-slate-400 rounded w-1/4" />
           </div>
-          {/* Data rows */}
           {[0.75, 0.85, 0.65, 0.9].map((opacity, i) => (
             <div key={i} className="flex gap-2 mb-1.5">
               <div className="h-2 bg-slate-200 rounded w-1/4" style={{ opacity }} />
@@ -764,12 +587,14 @@ function VisualizationPreview({ type }: { type: VisualizationType }) {
 
 function VisualizationCard({
   visualization,
+  viewMode,
   isMenuOpen,
   onMenuToggle,
   onDelete,
   onArchive,
 }: {
   visualization: Visualization
+  viewMode: ViewMode
   isMenuOpen: boolean
   onMenuToggle: () => void
   onDelete: () => void
@@ -782,22 +607,84 @@ function VisualizationCard({
     navigate(`/visualizations/${visualization.id}`)
   }
 
+  if (viewMode === 'list') {
+    return (
+      <div
+        onClick={handleCardClick}
+        className={clsx(
+          'group flex items-center gap-5 bg-white rounded-xl border border-slate-200 hover:border-emerald-300 hover:shadow-lg hover:shadow-emerald-500/5 p-4 transition-all duration-200 cursor-pointer',
+          visualization.is_archived && 'opacity-60'
+        )}
+      >
+        {/* Icon */}
+        <div className={clsx('p-3 rounded-xl shrink-0', colors.bg, colors.text)}>
+          {VISUALIZATION_ICONS[visualization.visualization_type]}
+        </div>
+
+        {/* Content */}
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 mb-1">
+            <h3 className="font-semibold text-slate-900 truncate group-hover:text-emerald-600 transition-colors">
+              {visualization.name}
+            </h3>
+            {visualization.is_query_locked && (
+              <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+            )}
+          </div>
+          {visualization.description && (
+            <p className="text-sm text-slate-500 truncate">{visualization.description}</p>
+          )}
+          <div className="flex items-center gap-4 mt-1 text-xs text-slate-400">
+            <span className={clsx('px-2 py-0.5 rounded-md', colors.bg, colors.text)}>
+              {VISUALIZATION_LABELS[visualization.visualization_type]}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5" />
+              {new Date(visualization.created_at).toLocaleDateString()}
+            </span>
+          </div>
+        </div>
+
+        {/* Menu */}
+        <div className="relative shrink-0">
+          <button
+            onClick={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              onMenuToggle()
+            }}
+            className={clsx('p-2 rounded-xl transition-all', isMenuOpen ? 'bg-slate-100' : 'hover:bg-slate-100')}
+          >
+            <MoreVertical className="w-5 h-5 text-slate-400" />
+          </button>
+          {isMenuOpen && (
+            <VisualizationMenu
+              visualization={visualization}
+              onToggle={onMenuToggle}
+              onDelete={onDelete}
+              onArchive={onArchive}
+            />
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  // Grid View
   return (
     <div
       onClick={handleCardClick}
       className={clsx(
-        'group relative bg-white rounded-2xl border border-gray-200 hover:border-emerald-300 hover:shadow-xl hover:shadow-emerald-100/50 transition-all duration-300 cursor-pointer overflow-hidden',
+        'group relative bg-white rounded-xl border border-slate-200 hover:border-emerald-300 hover:shadow-xl hover:shadow-emerald-500/10 transition-all duration-300 cursor-pointer overflow-hidden',
         visualization.is_archived && 'opacity-60'
       )}
     >
-      {/* Preview Area - Increased height */}
-      <div className={clsx('h-36 relative overflow-hidden', colors.bg)}>
+      {/* Preview Area */}
+      <div className={clsx('h-32 relative overflow-hidden', colors.bg)}>
         <VisualizationPreview type={visualization.visualization_type} />
-
-        {/* Subtle pattern overlay */}
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_120%,rgba(255,255,255,0.8),transparent_70%)]" />
 
-        {/* Status badges - top right */}
+        {/* Status badges */}
         <div className="absolute top-3 right-3 flex items-center gap-1.5">
           {visualization.is_query_locked && (
             <span className="p-1.5 bg-white/90 backdrop-blur-sm rounded-lg shadow-sm" title="Query locked">
@@ -806,7 +693,7 @@ function VisualizationCard({
           )}
           {visualization.is_archived && (
             <span className="p-1.5 bg-white/90 backdrop-blur-sm rounded-lg shadow-sm" title="Archived">
-              <Archive className="w-3.5 h-3.5 text-gray-500" />
+              <Archive className="w-3.5 h-3.5 text-slate-500" />
             </span>
           )}
         </div>
@@ -814,12 +701,8 @@ function VisualizationCard({
 
       {/* Content */}
       <div className="p-4">
-        {/* Type badge */}
         <div className="mb-3">
-          <span className={clsx(
-            'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium',
-            colors.bg, colors.text
-          )}>
+          <span className={clsx('inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium', colors.bg, colors.text)}>
             {VISUALIZATION_ICONS[visualization.visualization_type]}
             {VISUALIZATION_LABELS[visualization.visualization_type]}
           </span>
@@ -827,13 +710,13 @@ function VisualizationCard({
 
         <div className="flex items-start justify-between gap-2">
           <div className="flex-1 min-w-0">
-            <h3 className="font-semibold text-gray-900 truncate group-hover:text-emerald-600 transition-colors">
+            <h3 className="font-semibold text-slate-900 truncate group-hover:text-emerald-600 transition-colors">
               {visualization.name}
             </h3>
             {visualization.description ? (
-              <p className="text-sm text-gray-500 mt-1.5 line-clamp-2">{visualization.description}</p>
+              <p className="text-sm text-slate-500 mt-1 line-clamp-2">{visualization.description}</p>
             ) : (
-              <p className="text-sm text-gray-400 mt-1.5 italic">No description</p>
+              <p className="text-sm text-slate-400 mt-1 italic">No description</p>
             )}
           </div>
 
@@ -845,83 +728,29 @@ function VisualizationCard({
                 e.stopPropagation()
                 onMenuToggle()
               }}
-              className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors opacity-0 group-hover:opacity-100"
+              className="p-1.5 rounded-lg hover:bg-slate-100 transition-colors opacity-0 group-hover:opacity-100"
             >
-              <MoreVertical className="w-4 h-4 text-gray-400" />
+              <MoreVertical className="w-4 h-4 text-slate-400" />
             </button>
-
             {isMenuOpen && (
-              <>
-                <div className="fixed inset-0 z-40" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onMenuToggle() }} />
-                <div className="absolute right-0 top-full mt-1 w-44 bg-white rounded-xl shadow-xl border border-gray-200 py-1 z-50">
-                  <button
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      navigate(`/visualizations/${visualization.id}`)
-                    }}
-                    className="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
-                  >
-                    <Eye className="w-4 h-4" />
-                    View
-                  </button>
-                  <button
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      navigate(`/visualizations/${visualization.id}/edit`)
-                    }}
-                    className="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
-                  >
-                    <Edit3 className="w-4 h-4" />
-                    Edit
-                  </button>
-                  <button
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      onArchive()
-                    }}
-                    className="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
-                  >
-                    {visualization.is_archived ? (
-                      <>
-                        <ArchiveRestore className="w-4 h-4" />
-                        Restore
-                      </>
-                    ) : (
-                      <>
-                        <Archive className="w-4 h-4" />
-                        Archive
-                      </>
-                    )}
-                  </button>
-                  <div className="border-t border-gray-100 my-1" />
-                  <button
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      onDelete()
-                    }}
-                    className="flex items-center gap-2 w-full px-3 py-2 text-sm text-red-600 hover:bg-red-50"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    Delete
-                  </button>
-                </div>
-              </>
+              <VisualizationMenu
+                visualization={visualization}
+                onToggle={onMenuToggle}
+                onDelete={onDelete}
+                onArchive={onArchive}
+              />
             )}
           </div>
         </div>
 
         {/* Meta */}
-        <div className="flex items-center justify-between mt-4 pt-3 border-t border-gray-100">
-          <span className="flex items-center gap-1.5 text-xs text-gray-400">
+        <div className="flex items-center justify-between mt-3 pt-3 border-t border-slate-100">
+          <span className="flex items-center gap-1.5 text-xs text-slate-400">
             <Clock className="w-3.5 h-3.5" />
             {new Date(visualization.created_at).toLocaleDateString('en-US', {
               month: 'short',
               day: 'numeric',
-              year: 'numeric'
+              year: 'numeric',
             })}
           </span>
           <span className="flex items-center gap-1 text-xs text-emerald-600 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -934,142 +763,78 @@ function VisualizationCard({
   )
 }
 
-function VisualizationListItem({
+function VisualizationMenu({
   visualization,
-  isLast,
-  isMenuOpen,
-  onMenuToggle,
+  onToggle,
   onDelete,
   onArchive,
 }: {
   visualization: Visualization
-  isLast: boolean
-  isMenuOpen: boolean
-  onMenuToggle: () => void
+  onToggle: () => void
   onDelete: () => void
   onArchive: () => void
 }) {
   const navigate = useNavigate()
-  const colors = VISUALIZATION_COLORS[visualization.visualization_type] || VISUALIZATION_COLORS.bar
 
   return (
-    <div
-      onClick={() => navigate(`/visualizations/${visualization.id}`)}
-      className={clsx(
-        'group flex items-center gap-4 p-4 hover:bg-gray-50 cursor-pointer transition-colors',
-        !isLast && 'border-b border-gray-100'
-      )}
-    >
-      {/* Icon */}
-      <div className={clsx('p-3 rounded-xl shrink-0', colors.bg, colors.text)}>
-        {VISUALIZATION_ICONS[visualization.visualization_type]}
-      </div>
-
-      {/* Content */}
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2">
-          <h3 className="font-medium text-gray-900 truncate group-hover:text-emerald-600 transition-colors">
-            {visualization.name}
-          </h3>
-          {visualization.is_query_locked && (
-            <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-          )}
-        </div>
-        {visualization.description && (
-          <p className="text-sm text-gray-500 truncate mt-0.5">{visualization.description}</p>
-        )}
-      </div>
-
-      {/* Type */}
-      <div className="hidden sm:block">
-        <span className={clsx(
-          'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium',
-          colors.bg, colors.text
-        )}>
-          {VISUALIZATION_LABELS[visualization.visualization_type]}
-        </span>
-      </div>
-
-      {/* Date */}
-      <div className="hidden md:block text-sm text-gray-400 shrink-0">
-        {new Date(visualization.created_at).toLocaleDateString()}
-      </div>
-
-      {/* Menu */}
-      <div className="relative shrink-0">
+    <>
+      <div className="fixed inset-0 z-40" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onToggle() }} />
+      <div className="absolute right-0 top-full mt-2 w-48 bg-white rounded-xl shadow-2xl border border-slate-200 py-2 z-50">
         <button
           onClick={(e) => {
             e.preventDefault()
             e.stopPropagation()
-            onMenuToggle()
+            navigate(`/visualizations/${visualization.id}`)
           }}
-          className="p-2 rounded-lg hover:bg-gray-100 transition-colors"
+          className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 transition-colors"
         >
-          <MoreVertical className="w-4 h-4 text-gray-400" />
+          <Eye className="w-4 h-4 text-slate-400" />
+          View
         </button>
-
-        {isMenuOpen && (
-          <>
-            <div className="fixed inset-0 z-40" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onMenuToggle() }} />
-            <div className="absolute right-0 top-full mt-1 w-44 bg-white rounded-xl shadow-xl border border-gray-200 py-1 z-50">
-              <button
-                onClick={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  navigate(`/visualizations/${visualization.id}`)
-                }}
-                className="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
-              >
-                <Eye className="w-4 h-4" />
-                View
-              </button>
-              <button
-                onClick={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  navigate(`/visualizations/${visualization.id}/edit`)
-                }}
-                className="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
-              >
-                <Edit3 className="w-4 h-4" />
-                Edit
-              </button>
-              <button
-                onClick={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  onArchive()
-                }}
-                className="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
-              >
-                {visualization.is_archived ? (
-                  <>
-                    <ArchiveRestore className="w-4 h-4" />
-                    Restore
-                  </>
-                ) : (
-                  <>
-                    <Archive className="w-4 h-4" />
-                    Archive
-                  </>
-                )}
-              </button>
-              <div className="border-t border-gray-100 my-1" />
-              <button
-                onClick={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  onDelete()
-                }}
-                className="flex items-center gap-2 w-full px-3 py-2 text-sm text-red-600 hover:bg-red-50"
-              >
-                <Trash2 className="w-4 h-4" />
-                Delete
-              </button>
-            </div>
-          </>
-        )}
+        <button
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            navigate(`/visualizations/${visualization.id}/edit`)
+          }}
+          className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 transition-colors"
+        >
+          <Edit3 className="w-4 h-4 text-slate-400" />
+          Edit
+        </button>
+        <button
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            onArchive()
+          }}
+          className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 transition-colors"
+        >
+          {visualization.is_archived ? (
+            <>
+              <ArchiveRestore className="w-4 h-4 text-slate-400" />
+              Restore
+            </>
+          ) : (
+            <>
+              <Archive className="w-4 h-4 text-slate-400" />
+              Archive
+            </>
+          )}
+        </button>
+        <div className="my-2 border-t border-slate-100" />
+        <button
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            onDelete()
+          }}
+          className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 transition-colors"
+        >
+          <Trash2 className="w-4 h-4" />
+          Delete
+        </button>
       </div>
-    </div>
+    </>
   )
 }

@@ -76,6 +76,7 @@ class ColumnMapping(BaseModel):
     target_column: str          # "A", "B", "C", etc.
     header_label: Optional[str] = None  # Display name for Excel header (from custom_labels)
     format: Optional[str] = None  # Number format
+    visible: Optional[bool] = True  # Whether to include this column (default: True)
 
 
 class DataSourceMapping(BaseModel):

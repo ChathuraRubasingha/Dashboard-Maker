@@ -8,7 +8,6 @@ import {
   ChevronRight,
   ChevronDown,
   Table,
-  Search,
   X,
   Server,
   HardDrive,
@@ -24,6 +23,12 @@ import clsx from 'clsx'
 import { metabaseService } from '../services/metabaseService'
 import { DeleteConfirmDialog } from '../components/ui/ConfirmDialog'
 import { useToast } from '../components/ui/Toast'
+import {
+  ListPageLayout,
+  ListPageToolbar,
+  ListPageSkeleton,
+  type StatItem,
+} from '../components/composite/ListPageLayout'
 
 const DATABASE_ENGINES = [
   { value: 'postgres', label: 'PostgreSQL', icon: '🐘' },
@@ -50,6 +55,192 @@ interface DatabaseItem {
   name: string
   engine: string
   tables?: unknown[]
+}
+
+interface DatabaseCardProps {
+  db: DatabaseItem
+  isExpanded: boolean
+  onToggleExpand: () => void
+  onSync: () => void
+  onDelete: () => void
+  isSyncing: boolean
+  menuOpenId: number | null
+  setMenuOpenId: (id: number | null) => void
+  expandedMetadata: { tables: Array<{ id: number; name: string; display_name?: string; fields?: unknown[] }> } | undefined
+}
+
+function DatabaseCard({
+  db,
+  isExpanded,
+  onToggleExpand,
+  onSync,
+  onDelete,
+  isSyncing,
+  menuOpenId,
+  setMenuOpenId,
+  expandedMetadata,
+}: DatabaseCardProps) {
+  const engineColors = ENGINE_COLORS[db.engine] || ENGINE_COLORS.postgres
+
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 overflow-hidden hover:shadow-lg hover:shadow-indigo-100 transition-all duration-200">
+      <div
+        className="flex items-center justify-between p-4 cursor-pointer hover:bg-slate-50"
+        onClick={onToggleExpand}
+      >
+        <div className="flex items-center gap-4">
+          <button className="p-1 hover:bg-slate-100 rounded-lg transition-colors">
+            {isExpanded ? (
+              <ChevronDown className="w-5 h-5 text-slate-400" />
+            ) : (
+              <ChevronRight className="w-5 h-5 text-slate-400" />
+            )}
+          </button>
+          <div className={clsx(
+            'flex items-center justify-center w-12 h-12 rounded-xl',
+            engineColors.bg
+          )}>
+            <Database className={clsx('w-6 h-6', engineColors.text)} />
+          </div>
+          <div>
+            <h3 className="font-semibold text-slate-900">{db.name}</h3>
+            <div className="flex items-center gap-3 mt-1">
+              <span className={clsx(
+                'inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium',
+                engineColors.bg, engineColors.text
+              )}>
+                {DATABASE_ENGINES.find((e) => e.value === db.engine)?.label || db.engine}
+              </span>
+              <span className="flex items-center gap-1 text-xs text-slate-500">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                Connected
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              onSync()
+            }}
+            className="flex items-center gap-2 px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
+            title="Sync schema"
+          >
+            <RefreshCw
+              className={clsx(
+                'w-4 h-4',
+                isSyncing && 'animate-spin'
+              )}
+            />
+            <span className="hidden sm:inline">Sync</span>
+          </button>
+
+          <div className="relative">
+            <button
+              onClick={(e) => {
+                e.stopPropagation()
+                setMenuOpenId(menuOpenId === db.id ? null : db.id)
+              }}
+              className="p-2 hover:bg-slate-100 rounded-lg transition-colors"
+            >
+              <MoreVertical className="w-5 h-5 text-slate-400" />
+            </button>
+
+            {menuOpenId === db.id && (
+              <>
+                <div
+                  className="fixed inset-0 z-10"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setMenuOpenId(null)
+                  }}
+                />
+                <div className="absolute right-0 mt-1 w-48 bg-white rounded-xl shadow-lg border border-slate-200 py-1 z-20">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onToggleExpand()
+                      setMenuOpenId(null)
+                    }}
+                    className="flex items-center gap-2 w-full px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                  >
+                    <Eye className="w-4 h-4" />
+                    View Tables
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onSync()
+                      setMenuOpenId(null)
+                    }}
+                    className="flex items-center gap-2 w-full px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    Sync Schema
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setMenuOpenId(null)
+                    }}
+                    className="flex items-center gap-2 w-full px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                  >
+                    <Settings className="w-4 h-4" />
+                    Settings
+                  </button>
+                  <div className="border-t border-slate-100 my-1" />
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onDelete()
+                    }}
+                    className="flex items-center gap-2 w-full px-3 py-2 text-sm text-red-600 hover:bg-red-50"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Delete Connection
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Expanded view with tables */}
+      {isExpanded && expandedMetadata && (
+        <div className="border-t border-slate-200 p-4 bg-slate-50">
+          <div className="flex items-center justify-between mb-4">
+            <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <Layers className="w-4 h-4 text-slate-500" />
+              Tables ({expandedMetadata.tables.length})
+            </h4>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+            {expandedMetadata.tables.map((table) => (
+              <div
+                key={table.id}
+                className="flex items-center gap-3 p-3 bg-white rounded-xl border border-slate-200 hover:border-indigo-300 hover:shadow-md transition-all cursor-pointer group"
+              >
+                <div className="w-10 h-10 bg-slate-100 rounded-lg flex items-center justify-center group-hover:bg-indigo-100 transition-colors">
+                  <Table className="w-5 h-5 text-slate-500 group-hover:text-indigo-600 transition-colors" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <span className="text-sm font-medium text-slate-900 truncate block">
+                    {table.display_name || table.name}
+                  </span>
+                  <span className="text-xs text-slate-500">
+                    {table.fields?.length || 0} columns
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 export default function DatabaseManager() {
@@ -164,340 +355,134 @@ export default function DatabaseManager() {
   const totalDatabases = databases.length
   const totalTables = databases.reduce((acc, db) => acc + (db.tables?.length || 0), 0)
 
-  return (
-    <div className="space-y-6">
-      {/* Hero Header */}
-      <div className="relative overflow-hidden bg-gradient-to-br from-rose-500 via-rose-600 to-pink-700 rounded-2xl">
-        <div className="absolute inset-0 bg-grid-white/10" />
-        <div className="absolute top-0 right-0 w-96 h-96 bg-white/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2" />
-        <div className="absolute bottom-0 left-0 w-64 h-64 bg-pink-400/20 rounded-full blur-2xl translate-y-1/2 -translate-x-1/2" />
+  const stats: StatItem[] = [
+    { icon: <Server className="w-5 h-5" />, label: 'Databases', value: totalDatabases, color: 'indigo' },
+    { icon: <Table className="w-5 h-5" />, label: 'Tables', value: totalTables, color: 'violet' },
+    { icon: <CheckCircle2 className="w-5 h-5" />, label: 'Connected', value: totalDatabases, color: 'emerald' },
+    { icon: <HardDrive className="w-5 h-5" />, label: 'Storage', value: '-', color: 'blue' },
+  ]
 
-        <div className="relative px-6 py-8 sm:px-8 sm:py-10">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6">
-            <div>
-              <div className="flex items-center gap-3 mb-2">
-                <div className="p-2.5 bg-white/20 backdrop-blur-sm rounded-xl">
-                  <Database className="w-6 h-6 text-white" />
-                </div>
-                <h1 className="text-2xl sm:text-3xl font-bold text-white">Database Connections</h1>
-              </div>
-              <p className="text-rose-100 max-w-lg">
-                Connect and manage your data sources. Add databases to start analyzing your data.
-              </p>
-            </div>
-            <button
-              onClick={() => setIsAddingDb(true)}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-white text-rose-600 font-medium rounded-xl hover:bg-rose-50 transition-colors shadow-lg shadow-rose-900/20"
-            >
-              <Plus className="w-5 h-5" />
-              Add Database
-            </button>
-          </div>
+  // Toolbar component
+  const toolbar = (
+    <ListPageToolbar
+      searchValue={searchQuery}
+      onSearchChange={setSearchQuery}
+      searchPlaceholder="Search databases..."
+      focusColor="indigo"
+    />
+  )
 
-          {/* Stats */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-8">
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl px-4 py-3">
-              <div className="flex items-center gap-2 text-rose-200 text-sm mb-1">
-                <Server className="w-4 h-4" />
-                Databases
-              </div>
-              <div className="text-2xl font-bold text-white">{totalDatabases}</div>
-            </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl px-4 py-3">
-              <div className="flex items-center gap-2 text-rose-200 text-sm mb-1">
-                <Table className="w-4 h-4" />
-                Tables
-              </div>
-              <div className="text-2xl font-bold text-white">{totalTables}</div>
-            </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl px-4 py-3">
-              <div className="flex items-center gap-2 text-rose-200 text-sm mb-1">
-                <CheckCircle2 className="w-4 h-4" />
-                Connected
-              </div>
-              <div className="text-2xl font-bold text-white">{totalDatabases}</div>
-            </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl px-4 py-3">
-              <div className="flex items-center gap-2 text-rose-200 text-sm mb-1">
-                <HardDrive className="w-4 h-4" />
-                Storage
-              </div>
-              <div className="text-2xl font-bold text-white">-</div>
-            </div>
-          </div>
-        </div>
+  // Empty state
+  const emptyState = (
+    <div className="text-center py-16 bg-white rounded-2xl border border-slate-200">
+      <div className="w-16 h-16 bg-indigo-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
+        <Database className="w-8 h-8 text-indigo-600" />
       </div>
-
-      {/* Search Bar */}
-      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-          <input
-            type="text"
-            placeholder="Search databases..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-10 pr-10 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-transparent focus:bg-white transition-all"
-          />
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 hover:bg-gray-200 rounded-full transition-colors"
-            >
-              <X className="w-4 h-4 text-gray-400" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Database list */}
-      {isLoading ? (
-        <div className="flex items-center justify-center py-20">
-          <div className="flex flex-col items-center gap-4">
-            <div className="w-12 h-12 border-3 border-rose-600 border-t-transparent rounded-full animate-spin" />
-            <p className="text-gray-500 text-sm">Loading databases...</p>
-          </div>
-        </div>
-      ) : filteredDatabases.length === 0 ? (
-        <div className="text-center py-16 bg-white rounded-2xl border border-gray-200">
-          <div className="w-16 h-16 bg-rose-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
-            <Database className="w-8 h-8 text-rose-600" />
-          </div>
-          <h3 className="text-xl font-semibold text-gray-900 mb-2">
-            {searchQuery ? 'No databases found' : 'No databases connected'}
-          </h3>
-          <p className="text-gray-500 mb-6 max-w-sm mx-auto">
-            {searchQuery
-              ? 'Try adjusting your search query'
-              : 'Connect your first database to start analyzing data'}
-          </p>
-          {!searchQuery && (
-            <button
-              onClick={() => setIsAddingDb(true)}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-rose-600 text-white font-medium rounded-xl hover:bg-rose-700 transition-colors"
-            >
-              <Plus className="w-5 h-5" />
-              Add Database
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {filteredDatabases.map((db) => {
-            const engineColors = ENGINE_COLORS[db.engine] || ENGINE_COLORS.postgres
-
-            return (
-              <div
-                key={db.id}
-                className="bg-white rounded-xl border border-gray-200 overflow-hidden hover:shadow-lg hover:shadow-rose-100 transition-all duration-200"
-              >
-                <div
-                  className="flex items-center justify-between p-4 cursor-pointer hover:bg-gray-50"
-                  onClick={() => setExpandedDb(expandedDb === db.id ? null : db.id)}
-                >
-                  <div className="flex items-center gap-4">
-                    <button className="p-1 hover:bg-gray-100 rounded-lg transition-colors">
-                      {expandedDb === db.id ? (
-                        <ChevronDown className="w-5 h-5 text-gray-400" />
-                      ) : (
-                        <ChevronRight className="w-5 h-5 text-gray-400" />
-                      )}
-                    </button>
-                    <div className={clsx(
-                      'flex items-center justify-center w-12 h-12 rounded-xl',
-                      engineColors.bg
-                    )}>
-                      <Database className={clsx('w-6 h-6', engineColors.text)} />
-                    </div>
-                    <div>
-                      <h3 className="font-semibold text-gray-900">{db.name}</h3>
-                      <div className="flex items-center gap-3 mt-1">
-                        <span className={clsx(
-                          'inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium',
-                          engineColors.bg, engineColors.text
-                        )}>
-                          {DATABASE_ENGINES.find((e) => e.value === db.engine)?.label || db.engine}
-                        </span>
-                        <span className="flex items-center gap-1 text-xs text-gray-500">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                          Connected
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        syncMutation.mutate(db.id)
-                      }}
-                      className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
-                      title="Sync schema"
-                    >
-                      <RefreshCw
-                        className={clsx(
-                          'w-4 h-4',
-                          syncMutation.isPending && 'animate-spin'
-                        )}
-                      />
-                      <span className="hidden sm:inline">Sync</span>
-                    </button>
-
-                    <div className="relative">
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setMenuOpenId(menuOpenId === db.id ? null : db.id)
-                        }}
-                        className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
-                      >
-                        <MoreVertical className="w-5 h-5 text-gray-400" />
-                      </button>
-
-                      {menuOpenId === db.id && (
-                        <>
-                          <div
-                            className="fixed inset-0 z-10"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setMenuOpenId(null)
-                            }}
-                          />
-                          <div className="absolute right-0 mt-1 w-48 bg-white rounded-xl shadow-lg border border-gray-200 py-1 z-20">
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                setExpandedDb(db.id)
-                                setMenuOpenId(null)
-                              }}
-                              className="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
-                            >
-                              <Eye className="w-4 h-4" />
-                              View Tables
-                            </button>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                syncMutation.mutate(db.id)
-                                setMenuOpenId(null)
-                              }}
-                              className="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
-                            >
-                              <RefreshCw className="w-4 h-4" />
-                              Sync Schema
-                            </button>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                setMenuOpenId(null)
-                              }}
-                              className="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
-                            >
-                              <Settings className="w-4 h-4" />
-                              Settings
-                            </button>
-                            <div className="border-t border-gray-100 my-1" />
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleDelete(db)
-                              }}
-                              className="flex items-center gap-2 w-full px-3 py-2 text-sm text-red-600 hover:bg-red-50"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                              Delete Connection
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Expanded view with tables */}
-                {expandedDb === db.id && expandedMetadata && (
-                  <div className="border-t border-gray-200 p-4 bg-gray-50">
-                    <div className="flex items-center justify-between mb-4">
-                      <h4 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
-                        <Layers className="w-4 h-4 text-gray-500" />
-                        Tables ({expandedMetadata.tables.length})
-                      </h4>
-                      <div className="relative max-w-xs">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                        <input
-                          type="text"
-                          placeholder="Filter tables..."
-                          className="w-full pl-9 pr-4 py-1.5 text-sm bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-transparent"
-                        />
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                      {expandedMetadata.tables.map((table) => (
-                        <div
-                          key={table.id}
-                          className="flex items-center gap-3 p-3 bg-white rounded-xl border border-gray-200 hover:border-rose-300 hover:shadow-md transition-all cursor-pointer group"
-                        >
-                          <div className="w-10 h-10 bg-gray-100 rounded-lg flex items-center justify-center group-hover:bg-rose-100 transition-colors">
-                            <Table className="w-5 h-5 text-gray-500 group-hover:text-rose-600 transition-colors" />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <span className="text-sm font-medium text-gray-900 truncate block">
-                              {table.display_name || table.name}
-                            </span>
-                            <span className="text-xs text-gray-500">
-                              {table.fields?.length || 0} columns
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
+      <h3 className="text-xl font-semibold text-slate-900 mb-2">
+        {searchQuery ? 'No databases found' : 'No databases connected'}
+      </h3>
+      <p className="text-slate-500 mb-6 max-w-sm mx-auto">
+        {searchQuery
+          ? 'Try adjusting your search query'
+          : 'Connect your first database to start analyzing data'}
+      </p>
+      {!searchQuery && (
+        <button
+          onClick={() => setIsAddingDb(true)}
+          className="inline-flex items-center gap-2 px-5 py-2.5 bg-indigo-600 text-white font-medium rounded-xl hover:bg-indigo-700 transition-colors"
+        >
+          <Plus className="w-5 h-5" />
+          Add Database
+        </button>
       )}
+    </div>
+  )
+
+  return (
+    <>
+      <ListPageLayout
+        theme="databases"
+        title="Database Connections"
+        description="Connect and manage your data sources. Add databases to start analyzing your data."
+        icon={<Database className="w-6 h-6" />}
+        primaryAction={{
+          label: 'Add Database',
+          icon: <Plus className="w-5 h-5" />,
+          onClick: () => setIsAddingDb(true),
+        }}
+        stats={stats}
+        toolbar={toolbar}
+      >
+        {isLoading ? (
+          <ListPageSkeleton viewMode="list" count={4} />
+        ) : filteredDatabases.length === 0 ? (
+          emptyState
+        ) : (
+          <div className="space-y-4">
+            {filteredDatabases.map((db) => (
+              <DatabaseCard
+                key={db.id}
+                db={db}
+                isExpanded={expandedDb === db.id}
+                onToggleExpand={() => setExpandedDb(expandedDb === db.id ? null : db.id)}
+                onSync={() => syncMutation.mutate(db.id)}
+                onDelete={() => handleDelete(db)}
+                isSyncing={syncMutation.isPending}
+                menuOpenId={menuOpenId}
+                setMenuOpenId={setMenuOpenId}
+                expandedMetadata={expandedDb === db.id ? expandedMetadata : undefined}
+              />
+            ))}
+          </div>
+        )}
+      </ListPageLayout>
 
       {/* Add database modal */}
       {isAddingDb && (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
           <div
-            className="absolute inset-0 bg-gray-900/60 backdrop-blur-sm"
+            className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
             onClick={() => setIsAddingDb(false)}
           />
           <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto">
             {/* Header */}
-            <div className="px-6 py-4 border-b border-gray-100">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-rose-100 rounded-xl">
-                  <Database className="w-5 h-5 text-rose-600" />
+            <div className="px-6 py-4 border-b border-slate-100">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 bg-indigo-100 rounded-xl">
+                    <Database className="w-5 h-5 text-indigo-600" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-semibold text-slate-900">Add Database Connection</h2>
+                    <p className="text-sm text-slate-500">Connect a new data source</p>
+                  </div>
                 </div>
-                <div>
-                  <h2 className="text-lg font-semibold text-gray-900">Add Database Connection</h2>
-                  <p className="text-sm text-gray-500">Connect a new data source</p>
-                </div>
+                <button
+                  onClick={() => setIsAddingDb(false)}
+                  className="p-2 hover:bg-slate-100 rounded-lg transition-colors"
+                >
+                  <X className="w-5 h-5 text-slate-400" />
+                </button>
               </div>
             </div>
 
             {/* Body */}
             <div className="px-6 py-4 space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
                   Display Name
                 </label>
                 <input
                   type="text"
                   value={newDb.name}
                   onChange={(e) => setNewDb({ ...newDb, name: e.target.value })}
-                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-transparent focus:bg-white transition-all"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent focus:bg-white transition-all"
                   placeholder="My Database"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
                   Database Type
                 </label>
                 <div className="grid grid-cols-2 gap-2">
@@ -508,8 +493,8 @@ export default function DatabaseManager() {
                       className={clsx(
                         'flex items-center gap-2 p-3 rounded-xl border-2 text-sm font-medium transition-all',
                         newDb.engine === engine.value
-                          ? 'border-rose-500 bg-rose-50 text-rose-700'
-                          : 'border-gray-200 hover:border-gray-300 text-gray-700'
+                          ? 'border-indigo-500 bg-indigo-50 text-indigo-700'
+                          : 'border-slate-200 hover:border-slate-300 text-slate-700'
                       )}
                     >
                       <span className="text-lg">{engine.icon}</span>
@@ -520,7 +505,7 @@ export default function DatabaseManager() {
                 <select
                   value={newDb.engine}
                   onChange={(e) => setNewDb({ ...newDb, engine: e.target.value })}
-                  className="w-full mt-2 px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-transparent focus:bg-white transition-all"
+                  className="w-full mt-2 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent focus:bg-white transition-all"
                 >
                   {DATABASE_ENGINES.map((engine) => (
                     <option key={engine.value} value={engine.value}>
@@ -532,58 +517,58 @@ export default function DatabaseManager() {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1.5">Host</label>
+                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Host</label>
                   <input
                     type="text"
                     value={newDb.host}
                     onChange={(e) => setNewDb({ ...newDb, host: e.target.value })}
-                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-transparent focus:bg-white transition-all"
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent focus:bg-white transition-all"
                     placeholder="localhost"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1.5">Port</label>
+                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Port</label>
                   <input
                     type="text"
                     value={newDb.port}
                     onChange={(e) => setNewDb({ ...newDb, port: e.target.value })}
-                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-transparent focus:bg-white transition-all"
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent focus:bg-white transition-all"
                     placeholder="5432"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
                   Database Name
                 </label>
                 <input
                   type="text"
                   value={newDb.dbname}
                   onChange={(e) => setNewDb({ ...newDb, dbname: e.target.value })}
-                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-transparent focus:bg-white transition-all"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent focus:bg-white transition-all"
                   placeholder="mydb"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">Username</label>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">Username</label>
                 <input
                   type="text"
                   value={newDb.user}
                   onChange={(e) => setNewDb({ ...newDb, user: e.target.value })}
-                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-transparent focus:bg-white transition-all"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent focus:bg-white transition-all"
                   placeholder="postgres"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">Password</label>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">Password</label>
                 <input
                   type="password"
                   value={newDb.password}
                   onChange={(e) => setNewDb({ ...newDb, password: e.target.value })}
-                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-transparent focus:bg-white transition-all"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent focus:bg-white transition-all"
                   placeholder="••••••••"
                 />
               </div>
@@ -597,17 +582,17 @@ export default function DatabaseManager() {
             </div>
 
             {/* Footer */}
-            <div className="px-6 py-4 border-t border-gray-100 bg-gray-50 flex justify-end gap-3">
+            <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-3">
               <button
                 onClick={() => setIsAddingDb(false)}
-                className="px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200 rounded-xl transition-colors"
+                className="px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-200 rounded-xl transition-colors"
               >
                 Cancel
               </button>
               <button
                 onClick={handleCreateDatabase}
                 disabled={createMutation.isPending || !newDb.name || !newDb.host || !newDb.dbname}
-                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-rose-600 hover:bg-rose-700 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {createMutation.isPending ? (
                   <>
@@ -650,6 +635,6 @@ export default function DatabaseManager() {
         itemType="database connection"
         isLoading={isDeleting}
       />
-    </div>
+    </>
   )
 }
