@@ -198,7 +198,7 @@ export default function VisualizationList() {
       label: 'Total',
       value: visualizations.length,
       icon: <Layers className="w-5 h-5" />,
-      color: 'emerald' as const,
+      color: 'teal' as const,
     },
     {
       label: 'Charts',
@@ -210,13 +210,13 @@ export default function VisualizationList() {
       label: 'Tables',
       value: visualizations.filter((v) => v.visualization_type === 'table').length,
       icon: <Table className="w-5 h-5" />,
-      color: 'violet' as const,
+      color: 'teal' as const,
     },
     {
       label: 'Archived',
       value: visualizations.filter((v) => v.is_archived).length,
       icon: <Archive className="w-5 h-5" />,
-      color: 'amber' as const,
+      color: 'teal' as const,
     },
   ]
 
@@ -249,7 +249,7 @@ export default function VisualizationList() {
           className={clsx(
             'flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all shadow-sm border',
             typeFilter !== 'all'
-              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              ? 'bg-[#03FDBE]/20 text-[#007499] border-[#01A2BF]/30'
               : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
           )}
         >
@@ -271,7 +271,7 @@ export default function VisualizationList() {
                   className={clsx(
                     'w-full px-4 py-2.5 text-sm text-left transition-colors',
                     typeFilter === option.value
-                      ? 'bg-emerald-50 text-emerald-700'
+                      ? 'bg-[#03FDBE]/20 text-[#007499]'
                       : 'text-slate-600 hover:bg-slate-50'
                   )}
                 >
@@ -321,7 +321,7 @@ export default function VisualizationList() {
           sortOptions={sortOptions}
           viewMode={viewMode}
           onViewModeChange={setViewMode}
-          focusColor="emerald"
+          focusColor="teal"
           extraControls={extraControls}
         />
       }
@@ -345,7 +345,7 @@ export default function VisualizationList() {
           {!searchQuery && typeFilter === 'all' && (
             <button
               onClick={() => navigate('/query-builder')}
-              className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-semibold rounded-xl shadow-lg shadow-emerald-500/25 hover:shadow-emerald-500/40 transition-all"
+              className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-[#01E8C8] to-[#007499] text-white font-semibold rounded-xl shadow-lg shadow-[#007499]/25 hover:shadow-[#007499]/40 transition-all"
             >
               <Plus className="w-5 h-5" />
               Create Visualization
@@ -420,7 +420,7 @@ export default function VisualizationList() {
                                 className={clsx(
                                   'w-9 h-9 rounded-lg text-sm font-medium transition-all',
                                   currentPage === page
-                                    ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/25'
+                                    ? 'bg-[#01A2BF] text-white shadow-lg shadow-[#007499]/25'
                                     : 'text-slate-600 hover:bg-slate-100'
                                 )}
                               >
@@ -711,7 +711,7 @@ function VisualizationCard({
       <div
         onClick={handleCardClick}
         className={clsx(
-          'group flex items-center gap-5 bg-white rounded-xl border border-slate-200 hover:border-emerald-300 hover:shadow-lg hover:shadow-emerald-500/5 p-4 transition-all duration-200 cursor-pointer',
+          'group flex items-center gap-5 bg-white rounded-xl border border-slate-200 hover:border-[#01E8C8]/50 hover:shadow-lg hover:shadow-[#01A2BF]/10 p-4 transition-all duration-200 cursor-pointer',
           visualization.is_archived && 'opacity-60'
         )}
       >
@@ -723,7 +723,7 @@ function VisualizationCard({
         {/* Content */}
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1">
-            <h3 className="font-semibold text-slate-900 truncate group-hover:text-emerald-600 transition-colors">
+            <h3 className="font-semibold text-slate-900 truncate group-hover:text-[#01A2BF] transition-colors">
               {visualization.name}
             </h3>
             {visualization.is_query_locked && (
@@ -774,7 +774,7 @@ function VisualizationCard({
     <div
       onClick={handleCardClick}
       className={clsx(
-        'group relative bg-white rounded-xl border border-slate-200 hover:border-emerald-300 hover:shadow-xl hover:shadow-emerald-500/10 transition-all duration-300 cursor-pointer overflow-hidden',
+        'group relative bg-white rounded-xl border border-slate-200 hover:border-[#01E8C8]/50 hover:shadow-xl hover:shadow-[#01A2BF]/10 transition-all duration-300 cursor-pointer overflow-hidden',
         visualization.is_archived && 'opacity-60'
       )}
     >
@@ -809,7 +809,7 @@ function VisualizationCard({
 
         <div className="flex items-start justify-between gap-2">
           <div className="flex-1 min-w-0">
-            <h3 className="font-semibold text-slate-900 truncate group-hover:text-emerald-600 transition-colors">
+            <h3 className="font-semibold text-slate-900 truncate group-hover:text-[#01A2BF] transition-colors">
               {visualization.name}
             </h3>
             {visualization.description ? (
@@ -852,7 +852,7 @@ function VisualizationCard({
               year: 'numeric',
             })}
           </span>
-          <span className="flex items-center gap-1 text-xs text-emerald-600 opacity-0 group-hover:opacity-100 transition-opacity">
+          <span className="flex items-center gap-1 text-xs text-[#01A2BF] opacity-0 group-hover:opacity-100 transition-opacity">
             <Eye className="w-3.5 h-3.5" />
             View
           </span>

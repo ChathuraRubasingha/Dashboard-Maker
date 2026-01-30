@@ -9,7 +9,14 @@ import React from 'react'
 import clsx from 'clsx'
 import { type ThemePage } from '../../../styles/themes'
 
-// Theme configurations - Vibrant gradients
+// Custom Teal Gradient Palette:
+// Neon Mint – #03FDBE
+// Bright Turquoise – #01E8C8
+// Aqua Teal – #01BBC8
+// Ocean Teal – #01A2BF
+// Deep Teal Blue – #007499
+
+// Theme configurations - Unified dark teal gradient
 const themeConfig: Record<ThemePage, {
   heroBg: string
   iconBg: string
@@ -20,79 +27,79 @@ const themeConfig: Record<ThemePage, {
   textSecondary: string
 }> = {
   dashboards: {
-    heroBg: 'bg-gradient-to-br from-teal-500 via-teal-600 to-emerald-600',
+    heroBg: 'bg-gradient-to-br from-[#01BBC8] via-[#01A2BF] to-[#007499]',
     iconBg: 'bg-white/20 backdrop-blur-sm',
-    buttonBg: 'bg-white hover:bg-teal-50',
-    buttonShadow: 'shadow-lg shadow-teal-900/25',
+    buttonBg: 'bg-white hover:bg-[#03FDBE]/10',
+    buttonShadow: 'shadow-lg shadow-[#007499]/30',
     statIconBg: 'bg-white/20',
     textPrimary: 'text-white',
-    textSecondary: 'text-teal-100',
+    textSecondary: 'text-[#03FDBE]/80',
   },
   visualizations: {
-    heroBg: 'bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-600',
+    heroBg: 'bg-gradient-to-br from-[#01E8C8] via-[#01BBC8] to-[#007499]',
     iconBg: 'bg-white/20 backdrop-blur-sm',
-    buttonBg: 'bg-white hover:bg-emerald-50',
-    buttonShadow: 'shadow-lg shadow-emerald-900/25',
+    buttonBg: 'bg-white hover:bg-[#03FDBE]/10',
+    buttonShadow: 'shadow-lg shadow-[#007499]/30',
     statIconBg: 'bg-white/20',
     textPrimary: 'text-white',
-    textSecondary: 'text-emerald-100',
+    textSecondary: 'text-[#03FDBE]/80',
   },
   reports: {
-    heroBg: 'bg-gradient-to-br from-violet-500 via-violet-600 to-purple-600',
+    heroBg: 'bg-gradient-to-br from-[#01A2BF] via-[#007499] to-[#005570]',
     iconBg: 'bg-white/20 backdrop-blur-sm',
-    buttonBg: 'bg-white hover:bg-violet-50',
-    buttonShadow: 'shadow-lg shadow-violet-900/25',
+    buttonBg: 'bg-white hover:bg-[#03FDBE]/10',
+    buttonShadow: 'shadow-lg shadow-[#007499]/30',
     statIconBg: 'bg-white/20',
     textPrimary: 'text-white',
-    textSecondary: 'text-violet-100',
+    textSecondary: 'text-[#01E8C8]/80',
   },
   queryBuilder: {
-    heroBg: 'bg-gradient-to-br from-amber-500 via-amber-600 to-orange-600',
+    heroBg: 'bg-gradient-to-br from-[#03FDBE] via-[#01E8C8] to-[#01A2BF]',
     iconBg: 'bg-white/20 backdrop-blur-sm',
-    buttonBg: 'bg-white hover:bg-amber-50',
-    buttonShadow: 'shadow-lg shadow-amber-900/25',
+    buttonBg: 'bg-white hover:bg-[#03FDBE]/10',
+    buttonShadow: 'shadow-lg shadow-[#01A2BF]/30',
     statIconBg: 'bg-white/20',
     textPrimary: 'text-white',
-    textSecondary: 'text-amber-100',
+    textSecondary: 'text-white/80',
   },
   letters: {
-    heroBg: 'bg-gradient-to-br from-sky-500 via-sky-600 to-cyan-600',
+    heroBg: 'bg-gradient-to-br from-[#01E8C8] via-[#01A2BF] to-[#007499]',
     iconBg: 'bg-white/20 backdrop-blur-sm',
-    buttonBg: 'bg-white hover:bg-sky-50',
-    buttonShadow: 'shadow-lg shadow-sky-900/25',
+    buttonBg: 'bg-white hover:bg-[#03FDBE]/10',
+    buttonShadow: 'shadow-lg shadow-[#007499]/30',
     statIconBg: 'bg-white/20',
     textPrimary: 'text-white',
-    textSecondary: 'text-sky-100',
+    textSecondary: 'text-[#03FDBE]/80',
   },
   databases: {
-    heroBg: 'bg-gradient-to-br from-indigo-500 via-indigo-600 to-violet-600',
+    heroBg: 'bg-gradient-to-br from-[#01BBC8] via-[#007499] to-[#005570]',
     iconBg: 'bg-white/20 backdrop-blur-sm',
-    buttonBg: 'bg-white hover:bg-indigo-50',
-    buttonShadow: 'shadow-lg shadow-indigo-900/25',
+    buttonBg: 'bg-white hover:bg-[#03FDBE]/10',
+    buttonShadow: 'shadow-lg shadow-[#007499]/30',
     statIconBg: 'bg-white/20',
     textPrimary: 'text-white',
-    textSecondary: 'text-indigo-100',
+    textSecondary: 'text-[#01E8C8]/80',
   },
   excel: {
-    heroBg: 'bg-gradient-to-br from-green-500 via-green-600 to-emerald-600',
+    heroBg: 'bg-gradient-to-br from-[#03FDBE] via-[#01BBC8] to-[#007499]',
     iconBg: 'bg-white/20 backdrop-blur-sm',
-    buttonBg: 'bg-white hover:bg-green-50',
-    buttonShadow: 'shadow-lg shadow-green-900/25',
+    buttonBg: 'bg-white hover:bg-[#03FDBE]/10',
+    buttonShadow: 'shadow-lg shadow-[#007499]/30',
     statIconBg: 'bg-white/20',
     textPrimary: 'text-white',
-    textSecondary: 'text-green-100',
+    textSecondary: 'text-white/80',
   },
 }
 
-// Button text colors for each theme
+// Button text colors for each theme - unified teal palette
 const buttonTextColors: Record<ThemePage, string> = {
-  dashboards: 'text-teal-600',
-  visualizations: 'text-emerald-600',
-  reports: 'text-violet-600',
-  queryBuilder: 'text-amber-600',
-  letters: 'text-sky-600',
-  databases: 'text-indigo-600',
-  excel: 'text-green-600',
+  dashboards: 'text-[#007499]',
+  visualizations: 'text-[#007499]',
+  reports: 'text-[#007499]',
+  queryBuilder: 'text-[#01A2BF]',
+  letters: 'text-[#007499]',
+  databases: 'text-[#007499]',
+  excel: 'text-[#007499]',
 }
 
 // Stat item type
@@ -100,7 +107,7 @@ export interface StatItem {
   label: string
   value: number | string
   icon: React.ReactNode
-  color?: 'teal' | 'emerald' | 'violet' | 'amber' | 'pink' | 'indigo' | 'green' | 'rose' | 'blue'
+  color?: 'teal' | 'emerald' | 'violet' | 'amber' | 'pink' | 'indigo' | 'green' | 'rose' | 'blue' | 'sky' | 'cyan' | 'mint'
 }
 
 // Props
