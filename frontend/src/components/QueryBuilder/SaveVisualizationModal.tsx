@@ -15,55 +15,6 @@ export interface SaveVisualizationData {
   visualization_type: VisualizationType
 }
 
-const CHART_TYPE_OPTIONS: { value: VisualizationType; label: string; icon: React.ReactElement }[] = [
-  {
-    value: 'table',
-    label: 'Table',
-    icon: (
-      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
-      </svg>
-    ),
-  },
-  {
-    value: 'bar',
-    label: 'Bar Chart',
-    icon: (
-      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-      </svg>
-    ),
-  },
-  {
-    value: 'line',
-    label: 'Line Chart',
-    icon: (
-      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4v16" />
-      </svg>
-    ),
-  },
-  {
-    value: 'area',
-    label: 'Area Chart',
-    icon: (
-      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 19l4-4 4 4 4-8 4 4V5H3v14z" />
-      </svg>
-    ),
-  },
-  {
-    value: 'pie',
-    label: 'Pie Chart',
-    icon: (
-      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z" />
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z" />
-      </svg>
-    ),
-  },
-]
-
 export default function SaveVisualizationModal({
   isOpen,
   onClose,
@@ -73,9 +24,6 @@ export default function SaveVisualizationModal({
 }: SaveVisualizationModalProps) {
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
-  const [visualizationType, setVisualizationType] = useState<VisualizationType>(
-    (currentChartType as VisualizationType) || 'table'
-  )
   const [error, setError] = useState<string | null>(null)
 
   if (!isOpen) return null
@@ -93,7 +41,7 @@ export default function SaveVisualizationModal({
       await onSave({
         name: name.trim(),
         description: description.trim(),
-        visualization_type: visualizationType,
+        visualization_type: (currentChartType as VisualizationType) || 'table',
       })
       // Reset form on success
       setName('')
@@ -175,30 +123,6 @@ export default function SaveVisualizationModal({
               rows={3}
               className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow resize-none"
             />
-          </div>
-
-          {/* Visualization type selector */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Visualization Type
-            </label>
-            <div className="grid grid-cols-5 gap-2">
-              {CHART_TYPE_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => setVisualizationType(option.value)}
-                  className={`flex flex-col items-center gap-1.5 p-3 rounded-lg border-2 transition-all ${
-                    visualizationType === option.value
-                      ? 'border-blue-500 bg-blue-50 text-blue-700'
-                      : 'border-gray-200 hover:border-gray-300 text-gray-600 hover:text-gray-800'
-                  }`}
-                >
-                  {option.icon}
-                  <span className="text-xs font-medium">{option.label}</span>
-                </button>
-              ))}
-            </div>
           </div>
 
           {/* Actions */}

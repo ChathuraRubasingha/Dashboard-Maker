@@ -1324,6 +1324,55 @@ class LetterService:
 
         return content
 
+    def _process_page_numbers(self, content: str) -> str:
+        """Process page number placeholders for PDF generation.
+
+        Replaces page number placeholder spans with proper content for WeasyPrint.
+        """
+        import re
+
+        # Pattern to match simple page number placeholder
+        # <span class="page-number-placeholder" data-page-format="simple" ...>...</span>
+        simple_pattern = re.compile(
+            r'<span[^>]*class="page-number-placeholder"[^>]*data-page-format="simple"[^>]*>.*?</span>',
+            re.IGNORECASE | re.DOTALL
+        )
+        content = simple_pattern.sub(
+            '<span class="page-number-simple"></span>',
+            content
+        )
+
+        # Pattern to match "page of total" placeholder
+        of_total_pattern = re.compile(
+            r'<span[^>]*class="page-number-placeholder"[^>]*data-page-format="of_total"[^>]*>.*?</span>',
+            re.IGNORECASE | re.DOTALL
+        )
+        content = of_total_pattern.sub(
+            '<span class="page-number-of-total"></span>',
+            content
+        )
+
+        # Also handle reverse attribute order
+        simple_pattern2 = re.compile(
+            r'<span[^>]*data-page-format="simple"[^>]*class="page-number-placeholder"[^>]*>.*?</span>',
+            re.IGNORECASE | re.DOTALL
+        )
+        content = simple_pattern2.sub(
+            '<span class="page-number-simple"></span>',
+            content
+        )
+
+        of_total_pattern2 = re.compile(
+            r'<span[^>]*data-page-format="of_total"[^>]*class="page-number-placeholder"[^>]*>.*?</span>',
+            re.IGNORECASE | re.DOTALL
+        )
+        content = of_total_pattern2.sub(
+            '<span class="page-number-of-total"></span>',
+            content
+        )
+
+        return content
+
     def _replace_placeholders(
         self,
         content: str,
@@ -1423,6 +1472,9 @@ class LetterService:
         # Clean up invalid font-family syntax and add proper fallbacks
         final_content = self._fix_font_family_syntax(final_content)
 
+        # Process page number placeholders - clear their text content so CSS ::after works
+        final_content = self._process_page_numbers(final_content)
+
         # Debug: Print the content being rendered
         print(f"[PDF DEBUG] ========== START PDF GENERATION ==========")
         print(f"[PDF DEBUG] Content (full): {final_content}")
@@ -1499,6 +1551,19 @@ class LetterService:
         @page {{
             size: {page_width}mm {page_height}mm;
             margin: 0;
+        }}
+
+        /* Page number placeholders */
+        .page-number-simple::after {{
+            content: counter(page);
+        }}
+        .page-number-of-total::after {{
+            content: counter(page) " of " counter(pages);
+        }}
+        .page-number-simple,
+        .page-number-of-total {{
+            font-size: inherit;
+            color: inherit;
         }}
 
         html, body {{
@@ -1620,6 +1685,44 @@ class LetterService:
         br {{
             display: block;
             content: "";
+        }}
+
+        /* Page breaks */
+        .page-break {{
+            page-break-after: always;
+            break-after: page;
+            border: none;
+            margin: 0;
+            padding: 0;
+            height: 0;
+        }}
+        .page-break span {{
+            display: none;
+        }}
+
+        /* Tables */
+        table {{
+            border-collapse: collapse;
+            width: 100%;
+            margin: 10px 0;
+        }}
+        td, th {{
+            border: 1px solid #ccc;
+            padding: 8px;
+            min-width: 50px;
+        }}
+        th {{
+            background-color: #f5f5f5;
+            font-weight: bold;
+        }}
+
+        /* Images */
+        img {{
+            max-width: 100%;
+            height: auto;
+        }}
+        img[data-resizable] {{
+            display: inline-block;
         }}
     </style>
 </head>

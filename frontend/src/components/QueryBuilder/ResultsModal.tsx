@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   X,
   Table2,
@@ -51,6 +52,7 @@ export default function ResultsModal({
   mbqlPreview,
   databaseId,
 }: ResultsModalProps) {
+  const navigate = useNavigate()
   const [viewMode, setViewMode] = useState<ViewMode>('table')
   const [chartType, setChartType] = useState<ChartType>('bar')
   const [showMBQL, setShowMBQL] = useState(false)
@@ -110,8 +112,16 @@ export default function ResultsModal({
       }
 
       await visualizationService.create(createData)
-      setSaveSuccess(`Visualization "${data.name}" saved successfully!`)
       setIsSaveModalOpen(false)
+
+      // Show success message and redirect to visualizations list
+      setSaveSuccess(`Visualization "${data.name}" saved successfully! Redirecting...`)
+
+      // Redirect after a short delay to show the success message
+      setTimeout(() => {
+        onClose()
+        navigate('/visualizations')
+      }, 1500)
     } finally {
       setIsSaving(false)
     }

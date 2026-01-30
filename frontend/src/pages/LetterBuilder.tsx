@@ -39,6 +39,9 @@ import {
   Italic,
   Underline,
   Strikethrough,
+  Superscript,
+  Subscript,
+  RemoveFormatting,
   Table2,
   Undo2,
   Redo2,
@@ -59,6 +62,15 @@ import {
   FolderOpen,
   Image as ImageIcon,
   AlignVerticalJustifyStart,
+  ChevronDown,
+  Space,
+  MoveVertical,
+  Indent,
+  Outdent,
+  Grid3X3,
+  Rows3,
+  Columns3,
+  SeparatorHorizontal,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { letterService, LetterheadSummary, CustomPlaceholder } from '../services/letterService'
@@ -443,6 +455,387 @@ export default function LetterBuilder() {
     updateCurrentFormat()
     setHasUnsavedChanges(true)
   }
+
+  // Table functions
+  const insertTable = (rows: number, cols: number) => {
+    const table = document.createElement('table')
+    table.style.cssText = 'border-collapse: collapse; width: 100%; margin: 10px 0;'
+    table.setAttribute('data-resizable', 'true')
+
+    for (let i = 0; i < rows; i++) {
+      const tr = document.createElement('tr')
+      for (let j = 0; j < cols; j++) {
+        const td = document.createElement('td')
+        td.style.cssText = 'border: 1px solid #ccc; padding: 8px; min-width: 50px;'
+        td.innerHTML = '&nbsp;'
+        tr.appendChild(td)
+      }
+      table.appendChild(tr)
+    }
+
+    const selection = window.getSelection()
+    if (selection && selection.rangeCount > 0) {
+      const range = selection.getRangeAt(0)
+      range.deleteContents()
+      range.insertNode(table)
+      range.setStartAfter(table)
+      range.collapse(true)
+      selection.removeAllRanges()
+      selection.addRange(range)
+    }
+    setHasUnsavedChanges(true)
+    editorRef.current?.focus()
+  }
+
+  const getSelectedTable = (): HTMLTableElement | null => {
+    const selection = window.getSelection()
+    if (!selection || selection.rangeCount === 0) return null
+    const node = selection.anchorNode
+    const element = node?.nodeType === 3 ? node.parentElement : node as HTMLElement
+    return element?.closest('table') as HTMLTableElement | null
+  }
+
+  const getSelectedCell = (): HTMLTableCellElement | null => {
+    const selection = window.getSelection()
+    if (!selection || selection.rangeCount === 0) return null
+    const node = selection.anchorNode
+    const element = node?.nodeType === 3 ? node.parentElement : node as HTMLElement
+    return element?.closest('td, th') as HTMLTableCellElement | null
+  }
+
+  const deleteTable = () => {
+    const table = getSelectedTable()
+    if (table) {
+      table.remove()
+      setHasUnsavedChanges(true)
+    }
+  }
+
+  const addTableRow = (position: 'above' | 'below') => {
+    const cell = getSelectedCell()
+    if (!cell) return
+    const row = cell.closest('tr')
+    if (!row) return
+
+    const newRow = document.createElement('tr')
+    const cellCount = row.cells.length
+    for (let i = 0; i < cellCount; i++) {
+      const td = document.createElement('td')
+      td.style.cssText = 'border: 1px solid #ccc; padding: 8px; min-width: 50px;'
+      td.innerHTML = '&nbsp;'
+      newRow.appendChild(td)
+    }
+
+    if (position === 'above') {
+      row.parentNode?.insertBefore(newRow, row)
+    } else {
+      row.parentNode?.insertBefore(newRow, row.nextSibling)
+    }
+    setHasUnsavedChanges(true)
+  }
+
+  const deleteTableRow = () => {
+    const cell = getSelectedCell()
+    if (!cell) return
+    const row = cell.closest('tr')
+    const table = cell.closest('table')
+    if (row && table && table.rows.length > 1) {
+      row.remove()
+      setHasUnsavedChanges(true)
+    }
+  }
+
+  const addTableColumn = (position: 'left' | 'right') => {
+    const cell = getSelectedCell()
+    if (!cell) return
+    const table = cell.closest('table')
+    if (!table) return
+
+    const cellIndex = cell.cellIndex
+    const insertIndex = position === 'left' ? cellIndex : cellIndex + 1
+
+    Array.from(table.rows).forEach(row => {
+      const newCell = document.createElement('td')
+      newCell.style.cssText = 'border: 1px solid #ccc; padding: 8px; min-width: 50px;'
+      newCell.innerHTML = '&nbsp;'
+      if (insertIndex >= row.cells.length) {
+        row.appendChild(newCell)
+      } else {
+        row.insertBefore(newCell, row.cells[insertIndex])
+      }
+    })
+    setHasUnsavedChanges(true)
+  }
+
+  const deleteTableColumn = () => {
+    const cell = getSelectedCell()
+    if (!cell) return
+    const table = cell.closest('table')
+    if (!table) return
+
+    const cellIndex = cell.cellIndex
+    if (table.rows[0]?.cells.length > 1) {
+      Array.from(table.rows).forEach(row => {
+        if (row.cells[cellIndex]) {
+          row.deleteCell(cellIndex)
+        }
+      })
+      setHasUnsavedChanges(true)
+    }
+  }
+
+  // Page Break function
+  const insertPageBreak = () => {
+    const pageBreak = document.createElement('div')
+    pageBreak.className = 'page-break'
+    pageBreak.style.cssText = 'page-break-after: always; border-top: 2px dashed #ccc; margin: 20px 0; position: relative; height: 0;'
+    pageBreak.setAttribute('contenteditable', 'false')
+    pageBreak.innerHTML = '<span style="position: absolute; top: -10px; left: 50%; transform: translateX(-50%); background: white; padding: 0 10px; font-size: 11px; color: #999;">Page Break</span>'
+
+    const selection = window.getSelection()
+    if (selection && selection.rangeCount > 0) {
+      const range = selection.getRangeAt(0)
+      range.deleteContents()
+      range.insertNode(pageBreak)
+
+      // Move cursor after the page break
+      const newRange = document.createRange()
+      newRange.setStartAfter(pageBreak)
+      newRange.collapse(true)
+      selection.removeAllRanges()
+      selection.addRange(newRange)
+    }
+    setHasUnsavedChanges(true)
+    editorRef.current?.focus()
+  }
+
+  // Page Number placeholder function
+  const insertPageNumber = (format: 'simple' | 'of_total') => {
+    const pageNumSpan = document.createElement('span')
+    pageNumSpan.className = 'page-number-placeholder'
+    pageNumSpan.setAttribute('contenteditable', 'false')
+    pageNumSpan.style.cssText = 'background: #e0e7ff; padding: 2px 8px; border-radius: 4px; font-size: inherit; color: #4f46e5; font-weight: 500;'
+
+    if (format === 'simple') {
+      pageNumSpan.setAttribute('data-page-format', 'simple')
+      pageNumSpan.innerHTML = '<span class="page-num-preview">1</span>'
+      pageNumSpan.title = 'Page number - will show actual page in PDF'
+    } else {
+      pageNumSpan.setAttribute('data-page-format', 'of_total')
+      pageNumSpan.innerHTML = '<span class="page-num-preview">1</span> of <span class="pages-num-preview">1</span>'
+      pageNumSpan.title = 'Page X of Y - will show actual values in PDF'
+    }
+
+    const selection = window.getSelection()
+    if (selection && selection.rangeCount > 0) {
+      const range = selection.getRangeAt(0)
+      range.deleteContents()
+      range.insertNode(pageNumSpan)
+
+      // Move cursor after
+      const newRange = document.createRange()
+      newRange.setStartAfter(pageNumSpan)
+      newRange.collapse(true)
+      selection.removeAllRanges()
+      selection.addRange(newRange)
+    }
+    setHasUnsavedChanges(true)
+    editorRef.current?.focus()
+  }
+
+  // Image functions
+  const imageInputRef = useRef<HTMLInputElement>(null)
+  const [selectedImage, setSelectedImage] = useState<HTMLImageElement | null>(null)
+  const [isResizing, setIsResizing] = useState(false)
+  const resizeStartRef = useRef<{ x: number; y: number; width: number; height: number } | null>(null)
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      const dataUrl = event.target?.result as string
+      insertImageAtCursor(dataUrl)
+    }
+    reader.readAsDataURL(file)
+
+    // Reset input so same file can be selected again
+    if (imageInputRef.current) {
+      imageInputRef.current.value = ''
+    }
+  }
+
+  const insertImageAtCursor = (src: string) => {
+    const img = document.createElement('img')
+    img.src = src
+    img.style.cssText = 'max-width: 100%; height: auto; cursor: pointer; display: inline-block;'
+    img.setAttribute('data-resizable', 'true')
+
+    // Add click handler for selection/resize
+    img.onclick = (e) => {
+      e.stopPropagation()
+      selectImage(img)
+    }
+
+    const selection = window.getSelection()
+    if (selection && selection.rangeCount > 0) {
+      const range = selection.getRangeAt(0)
+      range.deleteContents()
+      range.insertNode(img)
+      range.setStartAfter(img)
+      range.collapse(true)
+      selection.removeAllRanges()
+      selection.addRange(range)
+    } else if (editorRef.current) {
+      editorRef.current.appendChild(img)
+    }
+    setHasUnsavedChanges(true)
+    editorRef.current?.focus()
+  }
+
+  const selectImage = (img: HTMLImageElement) => {
+    // Remove selection from other images
+    removeImageResizeHandles()
+    editorRef.current?.querySelectorAll('img.selected-image').forEach(el => {
+      el.classList.remove('selected-image')
+      ;(el as HTMLElement).style.outline = 'none'
+    })
+    // Select this image
+    img.classList.add('selected-image')
+    img.style.outline = '2px solid #6366f1'
+    img.style.position = 'relative'
+    setSelectedImage(img)
+    addImageResizeHandles(img)
+  }
+
+  const addImageResizeHandles = (img: HTMLImageElement) => {
+    // Create wrapper for resize handles
+    const wrapper = document.createElement('span')
+    wrapper.className = 'image-resize-wrapper'
+    wrapper.style.cssText = 'position: relative; display: inline-block;'
+
+    // Wrap the image
+    img.parentNode?.insertBefore(wrapper, img)
+    wrapper.appendChild(img)
+
+    // Create resize handles
+    const positions = ['se'] // Bottom-right corner for simplicity
+    positions.forEach(pos => {
+      const handle = document.createElement('div')
+      handle.className = `resize-handle resize-handle-${pos}`
+      handle.style.cssText = `
+        position: absolute;
+        width: 12px;
+        height: 12px;
+        background: #6366f1;
+        border: 2px solid white;
+        border-radius: 2px;
+        cursor: se-resize;
+        bottom: -6px;
+        right: -6px;
+        z-index: 10;
+      `
+      handle.onmousedown = (e) => startImageResize(e, img)
+      wrapper.appendChild(handle)
+    })
+  }
+
+  const removeImageResizeHandles = () => {
+    editorRef.current?.querySelectorAll('.image-resize-wrapper').forEach(wrapper => {
+      const img = wrapper.querySelector('img')
+      if (img) {
+        wrapper.parentNode?.insertBefore(img, wrapper)
+      }
+      wrapper.remove()
+    })
+  }
+
+  const startImageResize = (e: MouseEvent, img: HTMLImageElement) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setIsResizing(true)
+    resizeStartRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      width: img.offsetWidth,
+      height: img.offsetHeight
+    }
+
+    const handleMouseMove = (moveEvent: MouseEvent) => {
+      if (!resizeStartRef.current) return
+      const deltaX = moveEvent.clientX - resizeStartRef.current.x
+      const aspectRatio = resizeStartRef.current.height / resizeStartRef.current.width
+      const newWidth = Math.max(50, resizeStartRef.current.width + deltaX)
+      const newHeight = newWidth * aspectRatio
+
+      img.style.width = `${newWidth}px`
+      img.style.height = `${newHeight}px`
+      img.style.maxWidth = 'none'
+    }
+
+    const handleMouseUp = () => {
+      setIsResizing(false)
+      resizeStartRef.current = null
+      setHasUnsavedChanges(true)
+      document.removeEventListener('mousemove', handleMouseMove)
+      document.removeEventListener('mouseup', handleMouseUp)
+    }
+
+    document.addEventListener('mousemove', handleMouseMove)
+    document.addEventListener('mouseup', handleMouseUp)
+  }
+
+  const resizeSelectedImage = (widthPercent: number) => {
+    if (selectedImage) {
+      selectedImage.style.width = `${widthPercent}%`
+      selectedImage.style.height = 'auto'
+      selectedImage.style.maxWidth = '100%'
+      setHasUnsavedChanges(true)
+    }
+  }
+
+  const deleteSelectedImage = () => {
+    if (selectedImage) {
+      removeImageResizeHandles()
+      selectedImage.remove()
+      setSelectedImage(null)
+      setHasUnsavedChanges(true)
+    }
+  }
+
+  // Click outside to deselect image
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (isResizing) return
+      const target = e.target as HTMLElement
+      if (target.classList.contains('resize-handle')) return
+      if (selectedImage && !selectedImage.contains(target)) {
+        removeImageResizeHandles()
+        selectedImage.classList.remove('selected-image')
+        selectedImage.style.outline = 'none'
+        setSelectedImage(null)
+      }
+    }
+    document.addEventListener('click', handleClickOutside)
+    return () => document.removeEventListener('click', handleClickOutside)
+  }, [selectedImage, isResizing])
+
+  // Make existing images in editor selectable
+  useEffect(() => {
+    const editor = editorRef.current
+    if (!editor) return
+
+    const handleEditorClick = (e: Event) => {
+      const target = e.target as HTMLElement
+      if (target.tagName === 'IMG' && target.getAttribute('data-resizable')) {
+        e.stopPropagation()
+        selectImage(target as HTMLImageElement)
+      }
+    }
+    editor.addEventListener('click', handleEditorClick)
+    return () => editor.removeEventListener('click', handleEditorClick)
+  }, [])
 
   // Apply font size
   const applyFontSize = (size: number) => {
@@ -924,6 +1317,48 @@ export default function LetterBuilder() {
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
+      {/* Editor styles for lists and other elements */}
+      <style>{`
+        [contenteditable] ul {
+          list-style-type: disc;
+          padding-left: 2em;
+          margin: 0.5em 0;
+        }
+        [contenteditable] ol {
+          list-style-type: decimal;
+          padding-left: 2em;
+          margin: 0.5em 0;
+        }
+        [contenteditable] ul ul {
+          list-style-type: circle;
+        }
+        [contenteditable] ul ul ul {
+          list-style-type: square;
+        }
+        [contenteditable] ol ol {
+          list-style-type: lower-alpha;
+        }
+        [contenteditable] ol ol ol {
+          list-style-type: lower-roman;
+        }
+        [contenteditable] li {
+          margin: 0.25em 0;
+        }
+        [contenteditable] .page-break {
+          page-break-after: always;
+          break-after: page;
+        }
+        @media print {
+          .page-break {
+            page-break-after: always;
+            break-after: page;
+            border: none !important;
+          }
+          .page-break span {
+            display: none !important;
+          }
+        }
+      `}</style>
       <div className="h-screen -m-4 lg:-m-6 flex flex-col bg-slate-100">
         {/* Modern Header Bar */}
         <div className="flex-shrink-0 bg-white border-b border-gray-200/80 z-30 shadow-sm">
@@ -1025,7 +1460,7 @@ export default function LetterBuilder() {
           </div>
 
           {/* Toolbar Row */}
-          <div className="flex items-center h-11 px-3 gap-0.5 overflow-x-auto border-t border-gray-100 bg-gray-50/50">
+          <div className="flex items-center h-11 px-3 gap-0.5 border-t border-gray-100 bg-gray-50/50 overflow-visible">
             {/* Undo/Redo */}
             <div className="flex items-center gap-0.5 px-1">
               <button
@@ -1133,6 +1568,20 @@ export default function LetterBuilder() {
               >
                 <Strikethrough className="w-4 h-4" />
               </button>
+              <button
+                onClick={() => execCommand('superscript')}
+                className="p-2 hover:bg-gray-50 rounded-md transition-colors text-gray-600"
+                title="Superscript"
+              >
+                <Superscript className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => execCommand('subscript')}
+                className="p-2 hover:bg-gray-50 rounded-md transition-colors text-gray-600"
+                title="Subscript"
+              >
+                <Subscript className="w-4 h-4" />
+              </button>
             </div>
 
             <div className="w-px h-6 bg-gray-200 mx-1" />
@@ -1168,6 +1617,13 @@ export default function LetterBuilder() {
                   <Palette className="w-4 h-4 text-gray-600" />
                 </div>
               </div>
+              <button
+                onClick={() => execCommand('removeFormat')}
+                className="p-2 hover:bg-gray-50 rounded-md transition-colors text-gray-600"
+                title="Clear formatting"
+              >
+                <RemoveFormatting className="w-4 h-4" />
+              </button>
             </div>
 
             <div className="w-px h-6 bg-gray-200 mx-1" />
@@ -1234,6 +1690,299 @@ export default function LetterBuilder() {
               >
                 <List className="w-4 h-4" />
               </button>
+            </div>
+
+            {/* Indent */}
+            <div className="flex items-center gap-0.5 bg-white rounded-lg border border-gray-200/80 shadow-sm p-0.5">
+              <button
+                onClick={() => execCommand('outdent')}
+                className="p-2 hover:bg-gray-50 rounded-md transition-colors text-gray-600"
+                title="Decrease indent"
+              >
+                <Outdent className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => execCommand('indent')}
+                className="p-2 hover:bg-gray-50 rounded-md transition-colors text-gray-600"
+                title="Increase indent"
+              >
+                <Indent className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="w-px h-6 bg-gray-200 mx-1" />
+
+            {/* Line Spacing & Text Spacing */}
+            <div className="flex items-center gap-1 bg-white rounded-lg border border-gray-200/80 shadow-sm p-0.5">
+              {/* Line Spacing Dropdown */}
+              <div className="relative group">
+                <button
+                  className="flex items-center gap-1 px-2 py-1.5 hover:bg-gray-50 rounded-md transition-colors text-gray-600"
+                  title="Line spacing"
+                >
+                  <MoveVertical className="w-4 h-4" />
+                  <ChevronDown className="w-3 h-3" />
+                </button>
+                <div className="absolute top-full left-0 mt-1 bg-white rounded-lg shadow-xl border border-gray-100 py-1 min-w-[120px] z-[9999] opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all">
+                  <div className="px-3 py-1 text-xs font-medium text-gray-400 uppercase">Line Spacing</div>
+                  {[
+                    { label: 'Single', value: '1' },
+                    { label: '1.15', value: '1.15' },
+                    { label: '1.5', value: '1.5' },
+                    { label: 'Double', value: '2' },
+                    { label: '2.5', value: '2.5' },
+                    { label: '3', value: '3' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.value}
+                      onClick={() => {
+                        const selection = window.getSelection()
+                        if (selection && selection.rangeCount > 0) {
+                          const range = selection.getRangeAt(0)
+                          const container = range.commonAncestorContainer
+                          const element = container.nodeType === 3 ? container.parentElement : container as HTMLElement
+                          if (element) {
+                            const block = element.closest('p, div, li, h1, h2, h3, h4, h5, h6') as HTMLElement
+                            if (block) {
+                              block.style.lineHeight = opt.value
+                            }
+                          }
+                        }
+                        setHasUnsavedChanges(true)
+                      }}
+                      className="w-full px-3 py-1.5 text-left text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Text Spacing (Letter Spacing) Dropdown */}
+              <div className="relative group">
+                <button
+                  className="flex items-center gap-1 px-2 py-1.5 hover:bg-gray-50 rounded-md transition-colors text-gray-600"
+                  title="Text spacing (letter spacing)"
+                >
+                  <Space className="w-4 h-4" />
+                  <ChevronDown className="w-3 h-3" />
+                </button>
+                <div className="absolute top-full left-0 mt-1 bg-white rounded-lg shadow-xl border border-gray-100 py-1 min-w-[130px] z-[9999] opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all">
+                  <div className="px-3 py-1 text-xs font-medium text-gray-400 uppercase">Letter Spacing</div>
+                  {[
+                    { label: 'Normal', value: 'normal' },
+                    { label: 'Tight (-0.5px)', value: '-0.5px' },
+                    { label: 'Wide (1px)', value: '1px' },
+                    { label: 'Wider (2px)', value: '2px' },
+                    { label: 'Widest (3px)', value: '3px' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.value}
+                      onClick={() => {
+                        const selection = window.getSelection()
+                        if (selection && selection.rangeCount > 0) {
+                          const range = selection.getRangeAt(0)
+                          if (!range.collapsed) {
+                            const span = document.createElement('span')
+                            span.style.letterSpacing = opt.value
+                            range.surroundContents(span)
+                          } else {
+                            const container = range.commonAncestorContainer
+                            const element = container.nodeType === 3 ? container.parentElement : container as HTMLElement
+                            if (element) {
+                              element.style.letterSpacing = opt.value
+                            }
+                          }
+                        }
+                        setHasUnsavedChanges(true)
+                      }}
+                      className="w-full px-3 py-1.5 text-left text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="w-px h-6 bg-gray-200 mx-1" />
+
+            {/* Table Menu */}
+            <div className="relative group">
+              <button
+                className="flex items-center gap-1 px-2 py-1.5 hover:bg-white hover:shadow-sm rounded-lg transition-all duration-200 text-gray-600 bg-white border border-gray-200/80 shadow-sm"
+                title="Table options"
+              >
+                <Grid3X3 className="w-4 h-4" />
+                <ChevronDown className="w-3 h-3" />
+              </button>
+              <div className="absolute top-full left-0 mt-1 bg-white rounded-lg shadow-xl border border-gray-100 py-1 min-w-[180px] z-[9999] opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all">
+                <div className="px-3 py-1 text-xs font-medium text-gray-400 uppercase">Insert Table</div>
+                <div className="px-2 py-2 grid grid-cols-5 gap-1">
+                  {[1, 2, 3, 4, 5].map(rows => (
+                    [1, 2, 3, 4, 5].map(cols => (
+                      <button
+                        key={`${rows}-${cols}`}
+                        onClick={() => insertTable(rows, cols)}
+                        className="w-6 h-6 border border-gray-300 hover:bg-indigo-100 hover:border-indigo-400 rounded transition-colors"
+                        title={`${rows} × ${cols} table`}
+                      />
+                    ))
+                  ))}
+                </div>
+                <div className="border-t border-gray-100 mt-1 pt-1">
+                  <div className="px-3 py-1 text-xs font-medium text-gray-400 uppercase">Rows</div>
+                  <button
+                    onClick={() => addTableRow('above')}
+                    className="w-full px-3 py-1.5 text-left text-sm text-gray-700 hover:bg-gray-50 transition-colors flex items-center gap-2"
+                  >
+                    <Rows3 className="w-4 h-4" />
+                    Insert row above
+                  </button>
+                  <button
+                    onClick={() => addTableRow('below')}
+                    className="w-full px-3 py-1.5 text-left text-sm text-gray-700 hover:bg-gray-50 transition-colors flex items-center gap-2"
+                  >
+                    <Rows3 className="w-4 h-4" />
+                    Insert row below
+                  </button>
+                  <button
+                    onClick={deleteTableRow}
+                    className="w-full px-3 py-1.5 text-left text-sm text-red-600 hover:bg-red-50 transition-colors flex items-center gap-2"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Delete row
+                  </button>
+                </div>
+                <div className="border-t border-gray-100 mt-1 pt-1">
+                  <div className="px-3 py-1 text-xs font-medium text-gray-400 uppercase">Columns</div>
+                  <button
+                    onClick={() => addTableColumn('left')}
+                    className="w-full px-3 py-1.5 text-left text-sm text-gray-700 hover:bg-gray-50 transition-colors flex items-center gap-2"
+                  >
+                    <Columns3 className="w-4 h-4" />
+                    Insert column left
+                  </button>
+                  <button
+                    onClick={() => addTableColumn('right')}
+                    className="w-full px-3 py-1.5 text-left text-sm text-gray-700 hover:bg-gray-50 transition-colors flex items-center gap-2"
+                  >
+                    <Columns3 className="w-4 h-4" />
+                    Insert column right
+                  </button>
+                  <button
+                    onClick={deleteTableColumn}
+                    className="w-full px-3 py-1.5 text-left text-sm text-red-600 hover:bg-red-50 transition-colors flex items-center gap-2"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Delete column
+                  </button>
+                </div>
+                <div className="border-t border-gray-100 mt-1 pt-1">
+                  <button
+                    onClick={deleteTable}
+                    className="w-full px-3 py-1.5 text-left text-sm text-red-600 hover:bg-red-50 transition-colors flex items-center gap-2"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Delete table
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Image Insert & Resize */}
+            <div className="relative group">
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleImageUpload}
+                className="hidden"
+              />
+              <button
+                className="flex items-center gap-1 px-2 py-1.5 hover:bg-white hover:shadow-sm rounded-lg transition-all duration-200 text-gray-600 bg-white border border-gray-200/80 shadow-sm"
+                title="Insert image"
+              >
+                <ImageIcon className="w-4 h-4" />
+                <ChevronDown className="w-3 h-3" />
+              </button>
+              <div className="absolute top-full left-0 mt-1 bg-white rounded-lg shadow-xl border border-gray-100 py-1 min-w-[160px] z-[9999] opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all">
+                <div className="px-3 py-1 text-xs font-medium text-gray-400 uppercase">Insert</div>
+                <button
+                  onClick={() => imageInputRef.current?.click()}
+                  className="w-full px-3 py-1.5 text-left text-sm text-gray-700 hover:bg-gray-50 transition-colors flex items-center gap-2"
+                >
+                  <Upload className="w-4 h-4" />
+                  Upload from computer
+                </button>
+                {selectedImage && (
+                  <>
+                    <div className="border-t border-gray-100 mt-1 pt-1">
+                      <div className="px-3 py-1 text-xs font-medium text-gray-400 uppercase">Resize Image</div>
+                      {[
+                        { label: '25%', value: 25 },
+                        { label: '50%', value: 50 },
+                        { label: '75%', value: 75 },
+                        { label: '100%', value: 100 },
+                      ].map((opt) => (
+                        <button
+                          key={opt.value}
+                          onClick={() => resizeSelectedImage(opt.value)}
+                          className="w-full px-3 py-1.5 text-left text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+                        >
+                          {opt.label} width
+                        </button>
+                      ))}
+                    </div>
+                    <div className="border-t border-gray-100 mt-1 pt-1">
+                      <button
+                        onClick={deleteSelectedImage}
+                        className="w-full px-3 py-1.5 text-left text-sm text-red-600 hover:bg-red-50 transition-colors flex items-center gap-2"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        Delete image
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Page Break */}
+            <button
+              onClick={insertPageBreak}
+              className="p-2 hover:bg-white hover:shadow-sm rounded-lg transition-all duration-200 text-gray-600 bg-white border border-gray-200/80 shadow-sm"
+              title="Insert page break"
+            >
+              <SeparatorHorizontal className="w-4 h-4" />
+            </button>
+
+            {/* Page Number */}
+            <div className="relative group">
+              <button
+                className="flex items-center gap-1 px-2 py-1.5 hover:bg-white hover:shadow-sm rounded-lg transition-all duration-200 text-gray-600 bg-white border border-gray-200/80 shadow-sm"
+                title="Insert page number"
+              >
+                <Hash className="w-4 h-4" />
+                <ChevronDown className="w-3 h-3" />
+              </button>
+              <div className="absolute top-full left-0 mt-1 bg-white rounded-lg shadow-xl border border-gray-100 py-1 min-w-[160px] z-[9999] opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all">
+                <div className="px-3 py-1 text-xs font-medium text-gray-400 uppercase">Page Number</div>
+                <button
+                  onClick={() => insertPageNumber('simple')}
+                  className="w-full px-3 py-1.5 text-left text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+                >
+                  Page number only
+                  <span className="block text-xs text-gray-400">e.g., 1, 2, 3...</span>
+                </button>
+                <button
+                  onClick={() => insertPageNumber('of_total')}
+                  className="w-full px-3 py-1.5 text-left text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+                >
+                  Page X of Y
+                  <span className="block text-xs text-gray-400">e.g., 1 of 5</span>
+                </button>
+              </div>
             </div>
 
             <div className="w-px h-6 bg-gray-200 mx-1" />

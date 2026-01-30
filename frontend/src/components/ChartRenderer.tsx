@@ -332,7 +332,7 @@ export default function ChartRenderer({
         rows={data.data.rows}
         columns={columns}
         getColumnLabel={getColumnLabel}
-        rowsPerPage={50}
+        rowsPerPage={24}
         onFiltersChange={onFiltersChange}
         isFilterLoading={isFilterLoading}
       />

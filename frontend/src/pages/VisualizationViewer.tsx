@@ -3,7 +3,6 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
-  Edit2,
   RefreshCw,
   Lock,
   MoreVertical,
@@ -51,6 +50,8 @@ export default function VisualizationViewer() {
     Partial<VisualizationCustomization>
   >({});
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [localName, setLocalName] = useState("");
+  const [localDescription, setLocalDescription] = useState("");
   const [viewType, setViewType] = useState<VisualizationType>("table");
   const [copied, setCopied] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -76,6 +77,8 @@ export default function VisualizationViewer() {
     if (visualization) {
       setViewType(visualization.visualization_type);
       setLocalCustomization(visualization.customization || {});
+      setLocalName(visualization.name);
+      setLocalDescription(visualization.description || "");
     }
   }, [visualization]);
 
@@ -210,11 +213,21 @@ export default function VisualizationViewer() {
         localCustomization
       );
 
-      // Update visualization type if changed
+      // Update visualization details if changed
+      const updates: { name?: string; description?: string; visualization_type?: VisualizationType } = {};
+
+      if (localName !== visualization.name) {
+        updates.name = localName;
+      }
+      if (localDescription !== (visualization.description || "")) {
+        updates.description = localDescription;
+      }
       if (viewType !== visualization.visualization_type) {
-        await visualizationService.update(visualization.id, {
-          visualization_type: viewType,
-        });
+        updates.visualization_type = viewType;
+      }
+
+      if (Object.keys(updates).length > 0) {
+        await visualizationService.update(visualization.id, updates);
       }
     },
     onSuccess: () => {
@@ -246,6 +259,16 @@ export default function VisualizationViewer() {
   const handleViewTypeChange = (type: VisualizationType) => {
     setViewType(type);
     setHasUnsavedChanges(type !== visualization?.visualization_type);
+  };
+
+  const handleNameChange = (name: string) => {
+    setLocalName(name);
+    setHasUnsavedChanges(true);
+  };
+
+  const handleDescriptionChange = (description: string) => {
+    setLocalDescription(description);
+    setHasUnsavedChanges(true);
   };
 
   const handleDelete = () => {
@@ -361,7 +384,7 @@ export default function VisualizationViewer() {
               <div>
                 <div className="flex items-center gap-2">
                   <h1 className="text-lg font-semibold text-gray-900">
-                    {visualization.name}
+                    {localName || visualization.name}
                   </h1>
                   {visualization.is_query_locked && (
                     <span className="flex items-center gap-1 px-2 py-0.5 text-xs bg-amber-100 text-amber-700 rounded-full">
@@ -370,9 +393,9 @@ export default function VisualizationViewer() {
                     </span>
                   )}
                 </div>
-                {visualization.description ? (
+                {(localDescription || visualization.description) ? (
                   <p className="text-xs text-gray-500 truncate max-w-md">
-                    {visualization.description}
+                    {localDescription || visualization.description}
                   </p>
                 ) : (
                   <div className="flex items-center gap-2 text-xs text-gray-500">
@@ -451,15 +474,6 @@ export default function VisualizationViewer() {
                 Save Changes
               </button>
             )}
-
-            {/* Edit Button */}
-            <button
-              onClick={() => navigate(`/visualizations/${id}/edit`)}
-              className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white text-sm font-medium rounded-xl hover:bg-emerald-700 transition-colors"
-            >
-              <Edit2 className="w-4 h-4" />
-              Edit
-            </button>
 
             {/* More Menu */}
             <div className="relative">
@@ -672,7 +686,7 @@ export default function VisualizationViewer() {
                   <div className="p-2 bg-emerald-100 rounded-xl">
                     <Settings className="w-5 h-5 text-emerald-600" />
                   </div>
-                  <h3 className="font-semibold text-gray-900">Customize</h3>
+                  <h3 className="font-semibold text-gray-900">Settings</h3>
                 </div>
                 <button
                   onClick={() => setShowCustomization(false)}
@@ -682,9 +696,42 @@ export default function VisualizationViewer() {
                 </button>
               </div>
               <p className="text-xs text-gray-500 mt-2">
-                Customize colors, labels, and display options
+                Edit details, colors, labels, and display options
               </p>
             </div>
+
+            {/* Details Section */}
+            <div className="p-4 border-b border-gray-200">
+              <h4 className="text-sm font-medium text-gray-700 mb-3">Details</h4>
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-medium text-gray-500 mb-1">
+                    Name
+                  </label>
+                  <input
+                    type="text"
+                    value={localName}
+                    onChange={(e) => handleNameChange(e.target.value)}
+                    placeholder="Visualization name"
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-500 mb-1">
+                    Description
+                  </label>
+                  <textarea
+                    value={localDescription}
+                    onChange={(e) => handleDescriptionChange(e.target.value)}
+                    placeholder="Add a description (optional)"
+                    rows={3}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:border-transparent resize-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Customization Panel */}
             <div className="p-4">
               <CustomizationPanel
                 customization={localCustomization}

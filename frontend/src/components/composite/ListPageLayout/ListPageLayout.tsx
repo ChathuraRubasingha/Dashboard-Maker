@@ -56,13 +56,13 @@ const themeConfig: Record<ThemePage, {
     textSecondary: 'text-amber-100',
   },
   letters: {
-    heroBg: 'bg-gradient-to-br from-pink-500 via-pink-600 to-rose-600',
+    heroBg: 'bg-gradient-to-br from-sky-500 via-sky-600 to-cyan-600',
     iconBg: 'bg-white/20 backdrop-blur-sm',
-    buttonBg: 'bg-white hover:bg-pink-50',
-    buttonShadow: 'shadow-lg shadow-pink-900/25',
+    buttonBg: 'bg-white hover:bg-sky-50',
+    buttonShadow: 'shadow-lg shadow-sky-900/25',
     statIconBg: 'bg-white/20',
     textPrimary: 'text-white',
-    textSecondary: 'text-pink-100',
+    textSecondary: 'text-sky-100',
   },
   databases: {
     heroBg: 'bg-gradient-to-br from-indigo-500 via-indigo-600 to-violet-600',
@@ -90,7 +90,7 @@ const buttonTextColors: Record<ThemePage, string> = {
   visualizations: 'text-emerald-600',
   reports: 'text-violet-600',
   queryBuilder: 'text-amber-600',
-  letters: 'text-pink-600',
+  letters: 'text-sky-600',
   databases: 'text-indigo-600',
   excel: 'text-green-600',
 }
