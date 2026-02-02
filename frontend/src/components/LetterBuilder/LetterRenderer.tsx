@@ -25,6 +25,38 @@ const PAGE_SIZES: Record<string, { width: number; height: number }> = {
   Legal: { width: 816, height: 1344 },    // 8.5" x 14" at 96 DPI
 }
 
+/**
+ * Format a value if it's an ISO date string
+ * Converts "2022-07-01T00:00:00+05:30" to "01 July 2022"
+ */
+function formatValue(value: string): string {
+  if (!value) return value
+
+  // Check if it looks like an ISO date string (with or without time/timezone)
+  // Patterns: 2022-07-01, 2022-07-01T00:00:00, 2022-07-01T00:00:00+05:30, 2022-07-01T00:00:00Z
+  const isoDatePattern = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}([.]\d+)?(Z|[+-]\d{2}:\d{2})?)?$/
+
+  if (isoDatePattern.test(value)) {
+    try {
+      const date = new Date(value)
+      // Check if it's a valid date
+      if (!isNaN(date.getTime())) {
+        // Format as "01 July 2022"
+        return date.toLocaleDateString('en-GB', {
+          day: '2-digit',
+          month: 'long',
+          year: 'numeric'
+        })
+      }
+    } catch {
+      // If parsing fails, return original value
+      return value
+    }
+  }
+
+  return value
+}
+
 interface LetterRendererProps {
   template: LetterTemplate
   employeeData?: Record<string, any>  // Data from database/visualization query
@@ -56,26 +88,35 @@ function replacePlaceholders(
     const placeholder = placeholders.find(p => p.name === name || p.column === name)
 
     if (placeholder) {
+      // ALWAYS check manualMap first for overrides (from grid editor)
+      // This applies to both database and manual type placeholders
+      const overrideValue = manualMap.get(placeholder.name)
+      if (overrideValue !== undefined && overrideValue !== '') {
+        return formatValue(overrideValue)
+      }
+
       if (placeholder.type === 'database') {
+        // Fall back to database value if no override
         const value = employeeData[placeholder.column || placeholder.name]
              ?? employeeData[placeholder.name]
              ?? ''
-        return value != null ? String(value) : ''
+        return value != null ? formatValue(String(value)) : ''
       } else if (placeholder.type === 'manual') {
-        return manualMap.get(placeholder.name) || ''
+        // For manual placeholders, return empty string if no override
+        return ''
       }
+    }
+
+    // Check manual values directly first (for overrides)
+    const manualValue = manualMap.get(name)
+    if (manualValue !== undefined && manualValue !== '') {
+      return formatValue(manualValue)
     }
 
     // If not a defined placeholder, try direct lookup in employee data
     const directValue = employeeData[name]
     if (directValue != null) {
-      return String(directValue)
-    }
-
-    // Check manual values directly
-    const manualValue = manualMap.get(name)
-    if (manualValue) {
-      return manualValue
+      return formatValue(String(directValue))
     }
 
     return ''

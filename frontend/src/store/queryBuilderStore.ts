@@ -51,6 +51,7 @@ export const useQueryBuilderStore = create<QueryBuilderState & QueryBuilderActio
     set({ tables: [...tables, newTable] })
   },
 
+  
   removeTable: (tableId) => {
     const state = get()
     // Remove related joins

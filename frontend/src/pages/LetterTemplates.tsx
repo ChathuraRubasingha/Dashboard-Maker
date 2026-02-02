@@ -132,9 +132,9 @@ export default function LetterTemplates() {
 
   // Stats for ListPageLayout
   const stats: StatItem[] = [
-    { label: 'Total Templates', value: templates.length, icon: <FileText className="w-5 h-5" />, color: 'sky' },
-    { label: 'With Data Source', value: templates.filter(t => t.table_name).length, icon: <Database className="w-5 h-5" />, color: 'sky' },
-    { label: 'Total Placeholders', value: templates.reduce((sum, t) => sum + t.placeholder_count, 0), icon: <Sparkles className="w-5 h-5" />, color: 'cyan' },
+    { label: 'Total Templates', value: templates.length, icon: <FileText className="w-5 h-5" />, color: 'blue' },
+    { label: 'With Data Source', value: templates.filter(t => t.table_name).length, icon: <Database className="w-5 h-5" />, color: 'blue' },
+    { label: 'Total Placeholders', value: templates.reduce((sum, t) => sum + t.placeholder_count, 0), icon: <Sparkles className="w-5 h-5" />, color: 'teal' },
   ]
 
   // Render content
@@ -244,7 +244,7 @@ export default function LetterTemplates() {
             sortOptions={sortOptions}
             viewMode={viewMode}
             onViewModeChange={setViewMode}
-            focusColor="sky"
+            focusColor="teal"
           />
         }
       >
