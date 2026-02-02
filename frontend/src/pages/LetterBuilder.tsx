@@ -1460,9 +1460,9 @@ export default function LetterBuilder() {
           </div>
 
           {/* Toolbar Row */}
-          <div className="flex items-center h-11 px-3 gap-0.5 border-t border-gray-100 bg-gray-50/50 overflow-visible">
+          <div className="flex items-center h-11 px-3 gap-0.5 border-t border-gray-100 bg-gray-50/50 overflow-x-auto scrollbar-hide">
             {/* Undo/Redo */}
-            <div className="flex items-center gap-0.5 px-1">
+            <div className="flex items-center gap-0.5 px-1 flex-shrink-0">
               <button
                 onClick={() => execCommand('undo')}
                 className="p-2 hover:bg-white hover:shadow-sm rounded-lg transition-all duration-200 text-gray-500 hover:text-gray-700"
@@ -1479,10 +1479,10 @@ export default function LetterBuilder() {
               </button>
             </div>
 
-            <div className="w-px h-6 bg-gray-200 mx-1" />
+            <div className="w-px h-6 bg-gray-200 mx-1 flex-shrink-0" />
 
             {/* Zoom */}
-            <div className="flex items-center gap-1 px-2 bg-white rounded-lg border border-gray-200/80 shadow-sm">
+            <div className="flex items-center gap-1 px-2 bg-white rounded-lg border border-gray-200/80 shadow-sm flex-shrink-0">
               <button
                 onClick={() => setZoom(Math.max(50, zoom - 10))}
                 className="p-1.5 hover:bg-gray-50 rounded-md transition-colors"
@@ -1498,13 +1498,13 @@ export default function LetterBuilder() {
               </button>
             </div>
 
-            <div className="w-px h-6 bg-gray-200 mx-1" />
+            <div className="w-px h-6 bg-gray-200 mx-1 flex-shrink-0" />
 
             {/* Font Family */}
             <select
               value={currentFormat.fontFamily}
               onChange={(e) => execCommand('fontName', e.target.value)}
-              className="h-8 px-3 text-sm border border-gray-200/80 rounded-lg hover:border-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 bg-white shadow-sm min-w-[130px] font-medium text-gray-700"
+              className="h-8 px-3 text-sm border border-gray-200/80 rounded-lg hover:border-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 bg-white shadow-sm min-w-[130px] font-medium text-gray-700 flex-shrink-0"
             >
               {FONT_FAMILIES.map((font) => (
                 <option key={font.value} value={font.value} style={{ fontFamily: font.value }}>
@@ -1517,17 +1517,17 @@ export default function LetterBuilder() {
             <select
               value={currentFormat.fontSize}
               onChange={(e) => applyFontSize(Number(e.target.value))}
-              className="h-8 px-2 text-sm border border-gray-200/80 rounded-lg hover:border-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 bg-white shadow-sm w-16 font-medium text-gray-700"
+              className="h-8 px-2 text-sm border border-gray-200/80 rounded-lg hover:border-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 bg-white shadow-sm w-16 font-medium text-gray-700 flex-shrink-0"
             >
               {FONT_SIZES.map((size) => (
                 <option key={size} value={size}>{size}</option>
               ))}
             </select>
 
-            <div className="w-px h-6 bg-gray-200 mx-1" />
+            <div className="w-px h-6 bg-gray-200 mx-1 flex-shrink-0" />
 
             {/* Text Formatting */}
-            <div className="flex items-center gap-0.5 bg-white rounded-lg border border-gray-200/80 shadow-sm p-0.5">
+            <div className="flex items-center gap-0.5 bg-white rounded-lg border border-gray-200/80 shadow-sm p-0.5 flex-shrink-0">
               <button
                 onClick={() => execCommand('bold')}
                 className={clsx(
@@ -1584,10 +1584,10 @@ export default function LetterBuilder() {
               </button>
             </div>
 
-            <div className="w-px h-6 bg-gray-200 mx-1" />
+            <div className="w-px h-6 bg-gray-200 mx-1 flex-shrink-0" />
 
             {/* Text & Background Color */}
-            <div className="flex items-center gap-0.5 bg-white rounded-lg border border-gray-200/80 shadow-sm p-0.5">
+            <div className="flex items-center gap-0.5 bg-white rounded-lg border border-gray-200/80 shadow-sm p-0.5 flex-shrink-0">
               <div className="relative">
                 <input
                   type="color"
@@ -1626,10 +1626,10 @@ export default function LetterBuilder() {
               </button>
             </div>
 
-            <div className="w-px h-6 bg-gray-200 mx-1" />
+            <div className="w-px h-6 bg-gray-200 mx-1 flex-shrink-0" />
 
             {/* Alignment */}
-            <div className="flex items-center gap-0.5 bg-white rounded-lg border border-gray-200/80 shadow-sm p-0.5">
+            <div className="flex items-center gap-0.5 bg-white rounded-lg border border-gray-200/80 shadow-sm p-0.5 flex-shrink-0">
               <button
                 onClick={() => execCommand('justifyLeft')}
                 className={clsx(
@@ -1672,10 +1672,10 @@ export default function LetterBuilder() {
               </button>
             </div>
 
-            <div className="w-px h-6 bg-gray-200 mx-1" />
+            <div className="w-px h-6 bg-gray-200 mx-1 flex-shrink-0" />
 
             {/* Lists */}
-            <div className="flex items-center gap-0.5 bg-white rounded-lg border border-gray-200/80 shadow-sm p-0.5">
+            <div className="flex items-center gap-0.5 bg-white rounded-lg border border-gray-200/80 shadow-sm p-0.5 flex-shrink-0">
               <button
                 onClick={() => execCommand('insertOrderedList')}
                 className="p-2 hover:bg-gray-50 rounded-md transition-colors text-gray-600"
@@ -1693,7 +1693,7 @@ export default function LetterBuilder() {
             </div>
 
             {/* Indent */}
-            <div className="flex items-center gap-0.5 bg-white rounded-lg border border-gray-200/80 shadow-sm p-0.5">
+            <div className="flex items-center gap-0.5 bg-white rounded-lg border border-gray-200/80 shadow-sm p-0.5 flex-shrink-0">
               <button
                 onClick={() => execCommand('outdent')}
                 className="p-2 hover:bg-gray-50 rounded-md transition-colors text-gray-600"
@@ -1710,10 +1710,10 @@ export default function LetterBuilder() {
               </button>
             </div>
 
-            <div className="w-px h-6 bg-gray-200 mx-1" />
+            <div className="w-px h-6 bg-gray-200 mx-1 flex-shrink-0" />
 
             {/* Line Spacing & Text Spacing */}
-            <div className="flex items-center gap-1 bg-white rounded-lg border border-gray-200/80 shadow-sm p-0.5">
+            <div className="flex items-center gap-1 bg-white rounded-lg border border-gray-200/80 shadow-sm p-0.5 flex-shrink-0">
               {/* Line Spacing Dropdown */}
               <div className="relative group">
                 <button
@@ -1805,10 +1805,10 @@ export default function LetterBuilder() {
               </div>
             </div>
 
-            <div className="w-px h-6 bg-gray-200 mx-1" />
+            <div className="w-px h-6 bg-gray-200 mx-1 flex-shrink-0" />
 
             {/* Table Menu */}
-            <div className="relative group">
+            <div className="relative group flex-shrink-0">
               <button
                 className="flex items-center gap-1 px-2 py-1.5 hover:bg-white hover:shadow-sm rounded-lg transition-all duration-200 text-gray-600 bg-white border border-gray-200/80 shadow-sm"
                 title="Table options"
@@ -1985,7 +1985,7 @@ export default function LetterBuilder() {
               </div>
             </div>
 
-            <div className="w-px h-6 bg-gray-200 mx-1" />
+            <div className="w-px h-6 bg-gray-200 mx-1 flex-shrink-0" />
 
             {/* Insert Placeholder Button */}
             <button

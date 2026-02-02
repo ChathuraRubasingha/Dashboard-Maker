@@ -505,89 +505,178 @@ function VisualizationPreview({ type }: { type: VisualizationType }) {
   switch (type) {
     case 'bar':
       return (
-        <div className="flex items-end justify-center gap-2 h-full px-6 pb-4">
-          {[45, 70, 50, 85, 60, 75, 55].map((height, i) => (
-            <div
-              key={i}
-              className="w-4 rounded-t-sm bg-gradient-to-t from-blue-500 to-blue-400 shadow-sm"
-              style={{ height: `${height}%` }}
-            />
-          ))}
+        <div className="relative h-full px-4 py-3">
+          {/* Y-axis labels */}
+          <div className="absolute left-2 top-3 bottom-4 flex flex-col justify-between text-[6px] text-slate-400">
+            <span>100</span>
+            <span>50</span>
+            <span>0</span>
+          </div>
+          {/* Grid lines */}
+          <div className="absolute left-6 right-3 top-3 bottom-4 flex flex-col justify-between">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="border-t border-slate-200/60" />
+            ))}
+          </div>
+          {/* Bars */}
+          <div className="flex items-end justify-around gap-1.5 h-full pl-5 pr-2 pb-1 pt-3">
+            {[
+              { h: 45, color: 'from-blue-400 to-blue-500' },
+              { h: 72, color: 'from-blue-500 to-blue-600' },
+              { h: 58, color: 'from-blue-400 to-blue-500' },
+              { h: 88, color: 'from-blue-500 to-blue-600' },
+              { h: 65, color: 'from-blue-400 to-blue-500' },
+              { h: 78, color: 'from-blue-500 to-blue-600' },
+              { h: 52, color: 'from-blue-400 to-blue-500' },
+            ].map((bar, i) => (
+              <div
+                key={i}
+                className={`w-3 rounded-t bg-gradient-to-t ${bar.color} shadow-sm`}
+                style={{ height: `${bar.h}%` }}
+              />
+            ))}
+          </div>
         </div>
       )
     case 'line':
       return (
-        <svg className="w-full h-full p-4" viewBox="0 0 100 50" preserveAspectRatio="xMidYMid meet">
+        <svg className="w-full h-full p-2" viewBox="0 0 110 60" preserveAspectRatio="xMidYMid meet">
           <defs>
             <linearGradient id="lineGradient" x1="0%" y1="0%" x2="100%" y2="0%">
               <stop offset="0%" stopColor="#34d399" />
               <stop offset="100%" stopColor="#10b981" />
             </linearGradient>
             <linearGradient id="lineAreaGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor="#34d399" stopOpacity="0.3" />
+              <stop offset="0%" stopColor="#34d399" stopOpacity="0.25" />
               <stop offset="100%" stopColor="#10b981" stopOpacity="0" />
             </linearGradient>
           </defs>
+          {/* Y-axis labels */}
+          <text x="8" y="12" fontSize="5" fill="#94a3b8" textAnchor="end">100</text>
+          <text x="8" y="32" fontSize="5" fill="#94a3b8" textAnchor="end">50</text>
+          <text x="8" y="52" fontSize="5" fill="#94a3b8" textAnchor="end">0</text>
+          {/* Grid lines */}
+          {[10, 30, 50].map((y) => (
+            <line key={y} x1="12" y1={y} x2="105" y2={y} stroke="#e2e8f0" strokeWidth="0.5" strokeDasharray="2,2" />
+          ))}
+          {/* Axis */}
+          <line x1="12" y1="50" x2="105" y2="50" stroke="#cbd5e1" strokeWidth="1" />
+          <line x1="12" y1="10" x2="12" y2="50" stroke="#cbd5e1" strokeWidth="1" />
+          {/* Area fill */}
           <path
-            d="M5,40 L20,30 L35,35 L50,20 L65,25 L80,15 L95,22"
+            d="M15,42 L28,32 L42,36 L55,22 L68,26 L82,16 L95,20 L95,50 L15,50 Z"
+            fill="url(#lineAreaGradient)"
+          />
+          {/* Line */}
+          <path
+            d="M15,42 L28,32 L42,36 L55,22 L68,26 L82,16 L95,20"
             fill="none"
             stroke="url(#lineGradient)"
-            strokeWidth="2.5"
+            strokeWidth="2"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
-          <path
-            d="M5,40 L20,30 L35,35 L50,20 L65,25 L80,15 L95,22 L95,50 L5,50 Z"
-            fill="url(#lineAreaGradient)"
-          />
-          {[[5,40], [20,30], [35,35], [50,20], [65,25], [80,15], [95,22]].map(([x, y], i) => (
-            <circle key={i} cx={x} cy={y} r="3" fill="#10b981" />
+          {/* Data points */}
+          {[[15,42], [28,32], [42,36], [55,22], [68,26], [82,16], [95,20]].map(([x, y], i) => (
+            <g key={i}>
+              <circle cx={x} cy={y} r="4" fill="white" stroke="#10b981" strokeWidth="1.5" />
+            </g>
           ))}
         </svg>
       )
     case 'area':
       return (
-        <svg className="w-full h-full p-4" viewBox="0 0 100 50" preserveAspectRatio="xMidYMid meet">
+        <svg className="w-full h-full p-2" viewBox="0 0 110 60" preserveAspectRatio="xMidYMid meet">
           <defs>
             <linearGradient id="areaGradient1" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor="#a855f7" stopOpacity="0.6" />
-              <stop offset="100%" stopColor="#a855f7" stopOpacity="0.1" />
+              <stop offset="0%" stopColor="#a855f7" stopOpacity="0.5" />
+              <stop offset="100%" stopColor="#a855f7" stopOpacity="0.05" />
             </linearGradient>
             <linearGradient id="areaGradient2" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor="#c084fc" stopOpacity="0.4" />
-              <stop offset="100%" stopColor="#c084fc" stopOpacity="0.05" />
+              <stop offset="0%" stopColor="#c084fc" stopOpacity="0.35" />
+              <stop offset="100%" stopColor="#c084fc" stopOpacity="0.02" />
             </linearGradient>
           </defs>
-          <path d="M5,45 Q20,40 35,30 T65,25 T95,35 L95,50 L5,50 Z" fill="url(#areaGradient1)" />
-          <path d="M5,40 Q20,35 35,38 T65,30 T95,28 L95,50 L5,50 Z" fill="url(#areaGradient2)" />
-          <path d="M5,45 Q20,40 35,30 T65,25 T95,35" fill="none" stroke="#a855f7" strokeWidth="2" />
-          <path d="M5,40 Q20,35 35,38 T65,30 T95,28" fill="none" stroke="#c084fc" strokeWidth="2" />
+          {/* Grid */}
+          {[15, 30, 45].map((y) => (
+            <line key={y} x1="12" y1={y} x2="105" y2={y} stroke="#e2e8f0" strokeWidth="0.5" strokeDasharray="2,2" />
+          ))}
+          {/* Axis */}
+          <line x1="12" y1="52" x2="105" y2="52" stroke="#cbd5e1" strokeWidth="1" />
+          <line x1="12" y1="10" x2="12" y2="52" stroke="#cbd5e1" strokeWidth="1" />
+          {/* Area 1 (back) */}
+          <path d="M15,48 Q28,42 42,32 T68,28 T95,38 L95,52 L15,52 Z" fill="url(#areaGradient1)" />
+          <path d="M15,48 Q28,42 42,32 T68,28 T95,38" fill="none" stroke="#a855f7" strokeWidth="2" />
+          {/* Area 2 (front) */}
+          <path d="M15,42 Q28,38 42,40 T68,32 T95,30 L95,52 L15,52 Z" fill="url(#areaGradient2)" />
+          <path d="M15,42 Q28,38 42,40 T68,32 T95,30" fill="none" stroke="#c084fc" strokeWidth="2" />
+          {/* Legend */}
+          <rect x="75" y="8" width="6" height="3" rx="1" fill="#a855f7" />
+          <rect x="75" y="14" width="6" height="3" rx="1" fill="#c084fc" />
+          <line x1="84" y1="9.5" x2="98" y2="9.5" stroke="#e2e8f0" strokeWidth="2" />
+          <line x1="84" y1="15.5" x2="94" y2="15.5" stroke="#e2e8f0" strokeWidth="2" />
         </svg>
       )
     case 'pie':
       return (
-        <div className="flex items-center justify-center h-full">
-          <div className="w-20 h-20 rounded-full relative overflow-hidden shadow-lg">
+        <div className="flex items-center justify-center h-full gap-3 px-4">
+          {/* Pie chart */}
+          <div className="w-[72px] h-[72px] rounded-full relative overflow-hidden shadow-lg flex-shrink-0">
             <div className="absolute inset-0" style={{
-              background: 'conic-gradient(from 0deg, #fb923c 0deg 110deg, #f97316 110deg 200deg, #ea580c 200deg 280deg, #c2410c 280deg 360deg)'
+              background: 'conic-gradient(from -45deg, #fb923c 0deg 95deg, #f97316 95deg 180deg, #fdba74 180deg 250deg, #ea580c 250deg 320deg, #fed7aa 320deg 360deg)'
             }} />
-            <div className="absolute inset-4 bg-white rounded-full shadow-inner" />
+            <div className="absolute inset-[14px] bg-white rounded-full shadow-inner" />
+            {/* Center text */}
+            <div className="absolute inset-0 flex items-center justify-center">
+              <span className="text-[8px] font-bold text-slate-600">100%</span>
+            </div>
+          </div>
+          {/* Legend */}
+          <div className="flex flex-col gap-1">
+            {[
+              { color: 'bg-orange-400', label: '26%' },
+              { color: 'bg-orange-500', label: '24%' },
+              { color: 'bg-orange-300', label: '19%' },
+              { color: 'bg-orange-600', label: '20%' },
+              { color: 'bg-orange-200', label: '11%' },
+            ].map((item, i) => (
+              <div key={i} className="flex items-center gap-1.5">
+                <div className={`w-2 h-2 rounded-sm ${item.color}`} />
+                <div className="h-1.5 w-6 bg-slate-200 rounded" />
+                <span className="text-[7px] text-slate-500 font-medium">{item.label}</span>
+              </div>
+            ))}
           </div>
         </div>
       )
     case 'scatter':
       return (
-        <svg className="w-full h-full p-4" viewBox="0 0 100 60" preserveAspectRatio="xMidYMid meet">
+        <svg className="w-full h-full p-2" viewBox="0 0 110 65" preserveAspectRatio="xMidYMid meet">
           <defs>
             <linearGradient id="scatterGradient" x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor="#06b6d4" />
               <stop offset="100%" stopColor="#0891b2" />
             </linearGradient>
           </defs>
-          <line x1="10" y1="50" x2="90" y2="50" stroke="#e5e7eb" strokeWidth="1" />
-          <line x1="10" y1="50" x2="10" y2="10" stroke="#e5e7eb" strokeWidth="1" />
-          {[[15,42], [25,35], [30,38], [40,28], [45,32], [55,22], [60,25], [70,18], [75,28], [85,15]].map(([x, y], i) => (
-            <circle key={i} cx={x} cy={y} r={4 + Math.random() * 2} fill="url(#scatterGradient)" opacity="0.8" />
+          {/* Grid */}
+          {[15, 30, 45].map((y) => (
+            <line key={y} x1="15" y1={y} x2="100" y2={y} stroke="#e2e8f0" strokeWidth="0.5" strokeDasharray="2,2" />
+          ))}
+          {[30, 50, 70, 90].map((x) => (
+            <line key={x} x1={x} y1="10" x2={x} y2="55" stroke="#e2e8f0" strokeWidth="0.5" strokeDasharray="2,2" />
+          ))}
+          {/* Axes */}
+          <line x1="15" y1="55" x2="100" y2="55" stroke="#cbd5e1" strokeWidth="1" />
+          <line x1="15" y1="10" x2="15" y2="55" stroke="#cbd5e1" strokeWidth="1" />
+          {/* Trend line */}
+          <line x1="20" y1="48" x2="95" y2="18" stroke="#06b6d4" strokeWidth="1" strokeOpacity="0.4" strokeDasharray="3,2" />
+          {/* Data points with varying sizes */}
+          {[
+            [22, 46, 3.5], [28, 40, 4], [35, 42, 3], [42, 35, 5], [48, 38, 3.5],
+            [55, 30, 4.5], [62, 32, 3], [68, 26, 5], [75, 28, 4], [82, 22, 3.5],
+            [88, 20, 4.5], [94, 18, 3], [38, 28, 4], [72, 35, 3.5], [58, 24, 4]
+          ].map(([x, y, r], i) => (
+            <circle key={i} cx={x} cy={y} r={r} fill="url(#scatterGradient)" opacity="0.75" />
           ))}
         </svg>
       )
@@ -619,54 +708,113 @@ function VisualizationPreview({ type }: { type: VisualizationType }) {
       )
     case 'funnel':
       return (
-        <div className="flex flex-col items-center justify-center h-full px-6 py-3 gap-1">
-          {[
-            { width: '100%', color: 'from-rose-400 to-rose-500' },
-            { width: '80%', color: 'from-rose-500 to-rose-600' },
-            { width: '55%', color: 'from-rose-600 to-rose-700' },
-            { width: '35%', color: 'from-rose-700 to-rose-800' },
-          ].map((stage, i) => (
-            <div
-              key={i}
-              className={`h-5 rounded-sm bg-gradient-to-r ${stage.color} shadow-sm transition-all`}
-              style={{ width: stage.width }}
-            />
-          ))}
+        <div className="flex items-center justify-center h-full px-3 gap-2">
+          {/* Funnel stages */}
+          <div className="flex flex-col items-center gap-0.5 flex-1">
+            {[
+              { width: '100%', color: 'from-rose-400 to-rose-500', value: '2,450' },
+              { width: '78%', color: 'from-rose-500 to-rose-600', value: '1,890' },
+              { width: '52%', color: 'from-rose-600 to-rose-700', value: '1,280' },
+              { width: '32%', color: 'from-rose-700 to-rose-800', value: '780' },
+            ].map((stage, i) => (
+              <div key={i} className="flex items-center w-full gap-2">
+                <div
+                  className={`h-[18px] rounded bg-gradient-to-r ${stage.color} shadow-sm flex items-center justify-center mx-auto`}
+                  style={{ width: stage.width }}
+                >
+                  <span className="text-[7px] font-bold text-white/90">{stage.value}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+          {/* Labels */}
+          <div className="flex flex-col gap-[6px] text-[6px] text-slate-500">
+            <div className="h-[18px] flex items-center">Visitors</div>
+            <div className="h-[18px] flex items-center">Signups</div>
+            <div className="h-[18px] flex items-center">Active</div>
+            <div className="h-[18px] flex items-center">Paid</div>
+          </div>
         </div>
       )
     case 'composed':
       return (
-        <svg className="w-full h-full p-4" viewBox="0 0 100 50" preserveAspectRatio="xMidYMid meet">
+        <svg className="w-full h-full p-2" viewBox="0 0 110 60" preserveAspectRatio="xMidYMid meet">
           <defs>
             <linearGradient id="composedBarGradient" x1="0%" y1="0%" x2="0%" y2="100%">
               <stop offset="0%" stopColor="#fbbf24" />
               <stop offset="100%" stopColor="#f59e0b" />
             </linearGradient>
           </defs>
-          {[[12, 30], [28, 38], [44, 25], [60, 42], [76, 32]].map(([x, h], i) => (
-            <rect key={i} x={x} y={50-h} width="10" height={h} fill="url(#composedBarGradient)" rx="2" />
+          {/* Grid */}
+          {[15, 30, 45].map((y) => (
+            <line key={y} x1="12" y1={y} x2="100" y2={y} stroke="#e2e8f0" strokeWidth="0.5" strokeDasharray="2,2" />
           ))}
-          <path d="M17,25 L33,18 L49,30 L65,12 L81,22" fill="none" stroke="#ef4444" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-          {[[17,25], [33,18], [49,30], [65,12], [81,22]].map(([x, y], i) => (
-            <circle key={i} cx={x} cy={y} r="3" fill="#ef4444" />
+          {/* Axis */}
+          <line x1="12" y1="52" x2="100" y2="52" stroke="#cbd5e1" strokeWidth="1" />
+          <line x1="12" y1="10" x2="12" y2="52" stroke="#cbd5e1" strokeWidth="1" />
+          {/* Bars */}
+          {[[18, 28], [36, 36], [54, 22], [72, 40], [90, 30]].map(([x, h], i) => (
+            <rect key={i} x={x-5} y={52-h} width="10" height={h} fill="url(#composedBarGradient)" rx="1.5" />
           ))}
+          {/* Line */}
+          <path d="M18,28 L36,20 L54,32 L72,14 L90,24" fill="none" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          {[[18,28], [36,20], [54,32], [72,14], [90,24]].map(([x, y], i) => (
+            <circle key={i} cx={x} cy={y} r="3.5" fill="white" stroke="#ef4444" strokeWidth="1.5" />
+          ))}
+          {/* Legend */}
+          <rect x="15" y="5" width="8" height="4" rx="1" fill="url(#composedBarGradient)" />
+          <line x1="26" y1="7" x2="36" y2="7" stroke="#e2e8f0" strokeWidth="2" />
+          <line x1="42" y1="7" x2="50" y2="7" stroke="#ef4444" strokeWidth="2" />
+          <circle cx="54" cy="7" r="2" fill="#ef4444" />
+          <line x1="58" y1="7" x2="68" y2="7" stroke="#e2e8f0" strokeWidth="2" />
         </svg>
       )
     case 'table':
       return (
-        <div className="flex flex-col h-full px-4 py-3 justify-center">
-          <div className="flex gap-2 mb-2">
-            <div className="h-2.5 bg-slate-400 rounded w-1/4" />
-            <div className="h-2.5 bg-slate-400 rounded w-1/3" />
-            <div className="h-2.5 bg-slate-400 rounded w-1/4" />
-          </div>
-          {[0.75, 0.85, 0.65, 0.9].map((opacity, i) => (
-            <div key={i} className="flex gap-2 mb-1.5">
-              <div className="h-2 bg-slate-200 rounded w-1/4" style={{ opacity }} />
-              <div className="h-2 bg-slate-200 rounded w-1/3" style={{ opacity: opacity - 0.1 }} />
-              <div className="h-2 bg-slate-200 rounded w-1/4" style={{ opacity: opacity - 0.2 }} />
+        <div className="h-full px-3 py-2 flex flex-col">
+          {/* Table container with border */}
+          <div className="flex-1 bg-white/80 rounded-lg shadow-sm border border-slate-200/80 overflow-hidden flex flex-col">
+            {/* Header row */}
+            <div className="flex gap-px bg-slate-100 border-b border-slate-200 px-2 py-1.5">
+              <div className="flex items-center gap-1 w-[22%]">
+                <div className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                <div className="h-2 bg-slate-500 rounded w-full" />
+              </div>
+              <div className="flex items-center gap-1 w-[28%]">
+                <div className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                <div className="h-2 bg-slate-500 rounded w-full" />
+              </div>
+              <div className="flex items-center gap-1 w-[20%]">
+                <div className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                <div className="h-2 bg-slate-500 rounded w-full" />
+              </div>
+              <div className="flex items-center gap-1 w-[30%]">
+                <div className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                <div className="h-2 bg-slate-500 rounded w-full" />
+              </div>
             </div>
-          ))}
+            {/* Data rows */}
+            {[
+              { widths: ['70%', '85%', '60%', '90%'], even: true },
+              { widths: ['90%', '65%', '80%', '55%'], even: false },
+              { widths: ['60%', '75%', '95%', '70%'], even: true },
+              { widths: ['85%', '90%', '50%', '80%'], even: false },
+              { widths: ['75%', '55%', '70%', '65%'], even: true },
+            ].map((row, i) => (
+              <div key={i} className={`flex gap-px px-2 py-1 ${row.even ? 'bg-white' : 'bg-slate-50/80'}`}>
+                <div className="w-[22%]"><div className="h-1.5 bg-slate-300 rounded" style={{ width: row.widths[0] }} /></div>
+                <div className="w-[28%]"><div className="h-1.5 bg-slate-200 rounded" style={{ width: row.widths[1] }} /></div>
+                <div className="w-[20%]"><div className="h-1.5 bg-emerald-200 rounded" style={{ width: row.widths[2] }} /></div>
+                <div className="w-[30%]"><div className="h-1.5 bg-slate-200 rounded" style={{ width: row.widths[3] }} /></div>
+              </div>
+            ))}
+          </div>
+          {/* Pagination hint */}
+          <div className="flex justify-center gap-1 mt-1.5">
+            <div className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+            <div className="w-1.5 h-1.5 rounded-full bg-slate-300" />
+            <div className="w-1.5 h-1.5 rounded-full bg-slate-300" />
+          </div>
         </div>
       )
     default:
@@ -774,12 +922,12 @@ function VisualizationCard({
     <div
       onClick={handleCardClick}
       className={clsx(
-        'group relative bg-white rounded-xl border border-slate-200 hover:border-emerald-300 hover:shadow-xl hover:shadow-emerald-500/10 transition-all duration-300 cursor-pointer overflow-hidden',
+        'group relative bg-white rounded-xl border border-slate-200 hover:border-emerald-300 hover:shadow-xl hover:shadow-emerald-500/10 transition-all duration-300 cursor-pointer',
         visualization.is_archived && 'opacity-60'
       )}
     >
       {/* Preview Area */}
-      <div className={clsx('h-32 relative overflow-hidden', colors.bg)}>
+      <div className={clsx('h-32 relative overflow-hidden rounded-t-xl', colors.bg)}>
         <VisualizationPreview type={visualization.visualization_type} />
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_120%,rgba(255,255,255,0.8),transparent_70%)]" />
 

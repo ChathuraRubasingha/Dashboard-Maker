@@ -164,10 +164,18 @@ async def get_visualization_columns(
 ):
     """Get columns from a visualization's query result."""
     service = LetterService(db)
-    columns = await service.get_visualization_columns(visualization_id)
-    if columns is None:
-        raise HTTPException(status_code=404, detail="Visualization not found")
-    return columns
+    try:
+        columns = await service.get_visualization_columns(visualization_id)
+        if columns is None:
+            raise HTTPException(status_code=404, detail=f"Visualization {visualization_id} not found or has no columns")
+        return columns
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Error in get_visualization_columns: {e}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 # ============ Available Records Endpoint ============

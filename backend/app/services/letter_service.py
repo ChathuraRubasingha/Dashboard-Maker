@@ -469,18 +469,28 @@ class LetterService:
             return None
 
     async def get_visualization_columns(self, visualization_id: int) -> Optional[VisualizationColumnsResponse]:
-        """Get columns from a visualization's query result."""
+        """Get columns from a visualization's query result with custom labels applied."""
         try:
-            # Get visualization from database
-            query = select(Visualization).where(Visualization.id == visualization_id)
+            # Get visualization from database with customization relationship
+            query = select(Visualization).options(
+                selectinload(Visualization.customization)
+            ).where(Visualization.id == visualization_id)
             result = await self.db.execute(query)
             visualization = result.scalar_one_or_none()
 
             if not visualization:
                 return None
 
+            # Get custom labels from visualization customization (relationship)
+            custom_labels = {}
+            if visualization.customization:
+                # customization is a VisualizationCustomization object
+                labels = visualization.customization.custom_labels
+                if labels and isinstance(labels, dict):
+                    custom_labels = labels
+
             # Execute the visualization query to get column info
-            columns = await self._get_visualization_result_columns(visualization)
+            columns = await self._get_visualization_result_columns(visualization, custom_labels)
 
             return VisualizationColumnsResponse(
                 visualization_id=visualization_id,
@@ -493,9 +503,19 @@ class LetterService:
             print(traceback.format_exc())
             return None
 
-    async def _get_visualization_result_columns(self, visualization: Visualization) -> List[TableColumnInfo]:
-        """Execute a visualization query and extract column information."""
+    async def _get_visualization_result_columns(
+        self,
+        visualization: Visualization,
+        custom_labels: Dict[str, str] = None
+    ) -> List[TableColumnInfo]:
+        """Execute a visualization query and extract column information.
+
+        Args:
+            visualization: The visualization object
+            custom_labels: Optional dict mapping column names to custom display names
+        """
         result = None
+        custom_labels = custom_labels or {}
 
         try:
             # Method 1: Execute via Metabase question ID (if linked)
@@ -531,9 +551,12 @@ class LetterService:
             cols = result["data"].get("cols", [])
             columns = []
             for col in cols:
+                col_name = col.get("name", "")
+                # Use custom label if available, otherwise use default display_name
+                display_name = custom_labels.get(col_name) or col.get("display_name", col_name)
                 columns.append(TableColumnInfo(
-                    name=col.get("name", ""),
-                    display_name=col.get("display_name", col.get("name", "")),
+                    name=col_name,
+                    display_name=display_name,
                     type=col.get("base_type", "type/Text"),
                 ))
 
