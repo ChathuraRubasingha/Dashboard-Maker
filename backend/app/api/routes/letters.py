@@ -185,7 +185,9 @@ async def get_available_records(
     template_id: int,
     id_column: str,
     search: str = "",
-    limit: int = 50,
+    filter_column: str = None,
+    filter_operator: str = None,
+    filter_value: str = None,
     db: AsyncSession = Depends(get_db),
     _: str = Depends(verify_api_key)
 ):
@@ -196,7 +198,9 @@ async def get_available_records(
             template_id=template_id,
             id_column=id_column,
             search=search,
-            limit=limit
+            filter_column=filter_column,
+            filter_operator=filter_operator,
+            filter_value=filter_value
         )
         return {"records": records}
     except Exception as e:

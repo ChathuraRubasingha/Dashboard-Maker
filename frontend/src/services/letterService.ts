@@ -79,7 +79,9 @@ export const letterService = {
     template_id: number
     id_column: string
     search?: string
-    limit?: number
+    filter_column?: string
+    filter_operator?: string
+    filter_value?: string
   }): Promise<{ records: Record<string, any>[] }> {
     const response = await api.get<{ records: Record<string, any>[] }>('/letters/available-records', {
       params,

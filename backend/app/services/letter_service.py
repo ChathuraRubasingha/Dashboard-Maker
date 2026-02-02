@@ -736,7 +736,9 @@ class LetterService:
         template_id: int,
         id_column: str,
         search: str = "",
-        limit: int = 50
+        filter_column: str = None,
+        filter_operator: str = None,
+        filter_value: str = None
     ) -> List[Dict[str, Any]]:
         """Get available records from template's data source for selection dropdown."""
         from app.services.metabase import MetabaseService
@@ -750,16 +752,73 @@ class LetterService:
 
         print(f"[get_available_records] Template: {template.name}, data_source_type: {template.data_source_type}")
         print(f"[get_available_records] database_id: {template.database_id}, table_id: {template.table_id}, visualization_id: {template.visualization_id}")
-        print(f"[get_available_records] id_column: {id_column}, search: '{search}', limit: {limit}")
+        print(f"[get_available_records] id_column: {id_column}, search: '{search}'")
+        if filter_column and filter_operator and filter_value:
+            print(f"[get_available_records] Filter: {filter_column} {filter_operator} '{filter_value}'")
+
+        # Helper function to apply SQL-style filter
+        def apply_filter(records: List[Dict], col: str, op: str, val: str) -> List[Dict]:
+            if not col or not op or val is None:
+                return records
+
+            filtered = []
+            for row in records:
+                row_val = row.get(col)
+                if row_val is None:
+                    continue
+
+                try:
+                    # Try numeric comparison if both values are numbers
+                    if op in ['>', '<', '>=', '<=']:
+                        try:
+                            row_num = float(row_val)
+                            val_num = float(val)
+                            if op == '>' and row_num > val_num:
+                                filtered.append(row)
+                            elif op == '<' and row_num < val_num:
+                                filtered.append(row)
+                            elif op == '>=' and row_num >= val_num:
+                                filtered.append(row)
+                            elif op == '<=' and row_num <= val_num:
+                                filtered.append(row)
+                        except (ValueError, TypeError):
+                            # Fall back to string comparison
+                            if op == '>' and str(row_val) > val:
+                                filtered.append(row)
+                            elif op == '<' and str(row_val) < val:
+                                filtered.append(row)
+                            elif op == '>=' and str(row_val) >= val:
+                                filtered.append(row)
+                            elif op == '<=' and str(row_val) <= val:
+                                filtered.append(row)
+                    elif op == '=':
+                        if str(row_val).lower() == val.lower():
+                            filtered.append(row)
+                    elif op == '!=':
+                        if str(row_val).lower() != val.lower():
+                            filtered.append(row)
+                    elif op == 'contains':
+                        if val.lower() in str(row_val).lower():
+                            filtered.append(row)
+                except Exception as e:
+                    print(f"[apply_filter] Error comparing values: {e}")
+                    continue
+
+            return filtered
 
         # Check data source type
         if template.data_source_type == "visualization" and template.visualization_id:
-            # Fetch data from visualization (using the all-records method)
+            # Fetch ALL data from visualization (no limit)
             print(f"[get_available_records] Fetching from visualization {template.visualization_id}")
-            data = await self._fetch_all_visualization_data(template.visualization_id, limit=limit * 2)
+            data = await self._fetch_all_visualization_data(template.visualization_id, limit=10000)
             print(f"[get_available_records] Visualization returned {len(data) if data else 0} records")
             if not data:
                 return []
+
+            # Apply column filter if provided
+            if filter_column and filter_operator and filter_value:
+                data = apply_filter(data, filter_column, filter_operator, filter_value)
+                print(f"[get_available_records] After column filter: {len(data)} records")
 
             # Filter by search if provided
             if search:
@@ -773,23 +832,20 @@ class LetterService:
                 ]
                 print(f"[get_available_records] After search filter: {len(data)} records")
 
-            # Limit results
-            result = data[:limit]
-            print(f"[get_available_records] Returning {len(result)} records")
-            return result
+            print(f"[get_available_records] Returning {len(data)} records")
+            return data
 
         elif template.database_id and template.table_id:
-            # Fetch data from database table
+            # Fetch ALL data from database table (no limit)
             print(f"[get_available_records] Fetching from database table {template.table_id}")
             try:
-                # Build query to fetch records
-                # We'll get the ID column and any other columns that might be useful for display
+                # Build query to fetch all records
                 query_data = {
                     "database": template.database_id,
                     "type": "query",
                     "query": {
                         "source-table": template.table_id,
-                        "limit": limit * 2  # Fetch extra for filtering
+                        "limit": 10000  # High limit to get all records
                     }
                 }
 
@@ -808,6 +864,11 @@ class LetterService:
                     record = {col_names[i]: row[i] for i in range(len(col_names))}
                     records.append(record)
 
+                # Apply column filter if provided
+                if filter_column and filter_operator and filter_value:
+                    records = apply_filter(records, filter_column, filter_operator, filter_value)
+                    print(f"[get_available_records] After column filter: {len(records)} records")
+
                 # Filter by search if provided
                 if search:
                     search_lower = search.lower()
@@ -818,9 +879,10 @@ class LetterService:
                             for v in row.values()
                         )
                     ]
+                    print(f"[get_available_records] After search filter: {len(records)} records")
 
-                # Limit results
-                return records[:limit]
+                print(f"[get_available_records] Returning {len(records)} records")
+                return records
 
             except Exception as e:
                 print(f"[get_available_records] Error fetching records from database: {e}")
@@ -1426,8 +1488,12 @@ class LetterService:
             p_type = placeholder.get('type', 'database')
             column = placeholder.get('column', name)
 
-            # Get the value based on placeholder type
-            if p_type == 'database':
+            # Check for override value first (from grid editor or manual input)
+            # This allows users to override any field value, including database fields
+            if name in manual_values and manual_values[name]:
+                value = manual_values[name]
+            elif p_type == 'database':
+                # Fall back to database value
                 # Try column name first, then placeholder name
                 value = employee_data.get(column)
                 if value is None:
@@ -1436,7 +1502,8 @@ class LetterService:
                     value = ''
                 value = str(value)
             else:
-                value = manual_values.get(name, '')
+                # Manual placeholder with no value
+                value = ''
 
             # Pattern 1: @{name} format
             pattern1 = f"@{{{name}}}"

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { domToPng } from 'modern-screenshot'
@@ -24,8 +24,11 @@ import {
   Eye,
   Zap,
   ArrowRight,
-  Copy,
-  Globe,
+  Table2,
+  Calendar,
+  CopyPlus,
+  Eraser,
+  ChevronLeft,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { letterService } from '../services/letterService'
@@ -42,6 +45,30 @@ interface RecordOption {
   data?: Record<string, any>
 }
 
+// Field column definition for the grid
+interface FieldColumn {
+  name: string
+  displayName: string
+  type: 'database' | 'manual'
+  inputType: 'text' | 'date' | 'textarea'
+}
+
+// Cell value with modification tracking
+interface CellValue {
+  value: string
+  originalValue: string
+  isModified: boolean
+}
+
+// Employee row with all field values
+interface EmployeeRow {
+  id: string
+  label: string
+  fields: Record<string, CellValue>
+  isComplete: boolean
+  emptyCount: number
+}
+
 // Step configuration
 const STEP_CONFIG = {
   records: {
@@ -53,9 +80,9 @@ const STEP_CONFIG = {
   },
   manual_values: {
     number: 2,
-    title: 'Fill Values',
-    description: 'Enter custom placeholder values',
-    icon: Sparkles,
+    title: 'Review & Edit Data',
+    description: 'Complete all fields for each recipient',
+    icon: Table2,
     color: 'violet',
   },
   generate: {
@@ -66,6 +93,23 @@ const STEP_CONFIG = {
     color: 'emerald',
   },
 }
+
+// Rows per page for pagination
+const ROWS_PER_PAGE = 50
+
+// Records per page for recipient selection
+const RECORDS_PER_PAGE = 24
+
+// Filter operators
+const FILTER_OPERATORS = [
+  { value: '=', label: '= (equals)' },
+  { value: '!=', label: '!= (not equals)' },
+  { value: '>', label: '> (greater than)' },
+  { value: '<', label: '< (less than)' },
+  { value: '>=', label: '>= (greater or equal)' },
+  { value: '<=', label: '<= (less or equal)' },
+  { value: 'contains', label: 'contains' },
+]
 
 export default function LetterGenerate() {
   const { id } = useParams<{ id: string }>()
@@ -82,10 +126,28 @@ export default function LetterGenerate() {
   const [isLoadingRecords, setIsLoadingRecords] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
 
-  // Manual placeholder values
+  // Filter state for SQL-style filtering
+  const [filterColumn, setFilterColumn] = useState<string>('')
+  const [filterOperator, setFilterOperator] = useState<string>('=')
+  const [filterValue, setFilterValue] = useState<string>('')
+  const [appliedFilter, setAppliedFilter] = useState<{ column: string; operator: string; value: string } | null>(null)
+
+  // Pagination state for records
+  const [recordsPage, setRecordsPage] = useState(1)
+
+  // Manual placeholder values (legacy - kept for compatibility)
   const [globalValues, setGlobalValues] = useState<ManualPlaceholderValue[]>([])
   const [perEmployeeValues, setPerEmployeeValues] = useState<PerEmployeeValues[]>([])
-  const [validationAttempted, setValidationAttempted] = useState(false)
+
+  // NEW: Unified field grid state
+  const [fieldColumns, setFieldColumns] = useState<FieldColumn[]>([])
+  const [employeeRows, setEmployeeRows] = useState<EmployeeRow[]>([])
+  const [gridPage, setGridPage] = useState(1)
+  const [gridFilter, setGridFilter] = useState<'all' | 'incomplete' | 'complete'>('all')
+  const [gridSearch, setGridSearch] = useState('')
+  const [activeColumnMenu, setActiveColumnMenu] = useState<string | null>(null)
+  const [customFillValue, setCustomFillValue] = useState('')
+  const [showFillModal, setShowFillModal] = useState<string | null>(null)
 
   // Generation result
   const [generationResult, setGenerationResult] = useState<{
@@ -167,7 +229,10 @@ export default function LetterGenerate() {
           template_id: Number(id),
           id_column: idColumn,
           search: searchQuery,
-          limit: 50,
+          // Pass filter params if applied
+          filter_column: appliedFilter?.column,
+          filter_operator: appliedFilter?.operator,
+          filter_value: appliedFilter?.value,
         })
 
         if (!response.records || response.records.length === 0) {
@@ -193,7 +258,7 @@ export default function LetterGenerate() {
 
     const debounceTimer = setTimeout(fetchRecords, searchQuery ? 300 : 0)
     return () => clearTimeout(debounceTimer)
-  }, [template, idColumn, searchQuery, id])
+  }, [template, idColumn, searchQuery, id, appliedFilter])
 
   // Initialize manual values from template placeholders
   useEffect(() => {
@@ -229,18 +294,83 @@ export default function LetterGenerate() {
     }
   }, [selectedRecords, template])
 
+  // NEW: Initialize unified field grid when records are selected
+  useEffect(() => {
+    if (!template || selectedRecords.length === 0) {
+      setFieldColumns([])
+      setEmployeeRows([])
+      return
+    }
+
+    // Build columns from all placeholders
+    const columns: FieldColumn[] = template.placeholders.map((p) => ({
+      name: p.name,
+      displayName: p.name.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase()),
+      type: p.type as 'database' | 'manual',
+      inputType: (p.inputType as 'text' | 'date' | 'textarea') || 'text',
+    }))
+    setFieldColumns(columns)
+
+    // Build rows from selected records with pre-filled database values
+    const rows: EmployeeRow[] = selectedRecords.map((record) => {
+      const fields: Record<string, CellValue> = {}
+      let emptyCount = 0
+
+      columns.forEach((col) => {
+        // For database fields, try to get value from record data
+        let value = ''
+        let originalValue = ''
+
+        if (col.type === 'database' && record.data) {
+          // Try to find the value in record data
+          const dataValue = record.data[col.name] ?? record.data[col.name.toLowerCase()] ?? ''
+          value = dataValue !== null && dataValue !== undefined ? String(dataValue) : ''
+          originalValue = value
+        }
+
+        if (!value) emptyCount++
+
+        fields[col.name] = {
+          value,
+          originalValue,
+          isModified: false,
+        }
+      })
+
+      return {
+        id: record.id,
+        label: record.label,
+        fields,
+        isComplete: emptyCount === 0,
+        emptyCount,
+      }
+    })
+    setEmployeeRows(rows)
+    setGridPage(1)
+  }, [selectedRecords, template])
+
   // PDF Preview mutation
   const previewMutation = useMutation({
-    mutationFn: (recordId: string) =>
-      letterService.previewLetterPdf({
+    mutationFn: (recordId: string) => {
+      // Get values from the grid for this specific employee
+      const employeeRow = employeeRows.find((row) => row.id === recordId)
+      const gridValues = employeeRow
+        ? Object.entries(employeeRow.fields)
+            .filter(([_, cell]) => cell.value.trim())
+            .map(([fieldName, cell]) => ({
+              placeholder_name: fieldName,
+              value: cell.value,
+            }))
+        : perEmployeeValues.find((pev) => pev.employee_id === recordId)?.values.filter((v) => v.value)
+
+      return letterService.previewLetterPdf({
         template_id: Number(id),
         employee_id: recordId,
         id_column: idColumn,
         global_values: globalValues.filter((v) => v.value),
-        per_employee_values: perEmployeeValues
-          .find((pev) => pev.employee_id === recordId)
-          ?.values.filter((v) => v.value),
-      }),
+        per_employee_values: gridValues,
+      })
+    },
     onSuccess: (result, recordId) => {
       setPdfPreview(result)
       setPreviewRecordId(recordId)
@@ -257,20 +387,35 @@ export default function LetterGenerate() {
 
   const mode = selectedRecords.length === 1 ? 'single' : 'bulk'
 
+  // Convert grid data to per_employee_values format for backend
+  const getFieldValuesForGeneration = () => {
+    return employeeRows.map((row) => ({
+      employee_id: row.id,
+      values: Object.entries(row.fields)
+        .filter(([_, cell]) => cell.value.trim()) // Only include non-empty values
+        .map(([fieldName, cell]) => ({
+          placeholder_name: fieldName,
+          value: cell.value,
+        })),
+    }))
+  }
+
   // Generate mutation
   const generateMutation = useMutation({
-    mutationFn: () =>
-      letterService.generateLetters({
+    mutationFn: () => {
+      // Use grid values if we have them (new flow), otherwise fall back to legacy format
+      const fieldValues = employeeRows.length > 0 ? getFieldValuesForGeneration() : perEmployeeValues.filter((pev) => pev.values.some((v) => v.value))
+
+      return letterService.generateLetters({
         template_id: Number(id),
         mode: mode,
         employee_id: mode === 'single' ? selectedRecords[0]?.id : undefined,
         employee_ids: mode === 'bulk' ? selectedRecords.map((r) => r.id) : undefined,
         id_column: idColumn,
         global_values: globalValues.filter((v) => v.value),
-        per_employee_values: perEmployeeValues.filter((pev) =>
-          pev.values.some((v) => v.value)
-        ),
-      }),
+        per_employee_values: fieldValues,
+      })
+    },
     onSuccess: (result) => {
       setGenerationResult({
         success: result.success,
@@ -378,9 +523,195 @@ export default function LetterGenerate() {
     setSelectedRecords((prev) => prev.filter((r) => r.id !== recordId))
   }
 
+  // Pagination calculations for records
+  const totalRecordsPages = useMemo(() =>
+    Math.ceil(availableRecords.length / RECORDS_PER_PAGE),
+    [availableRecords.length]
+  )
+
+  const paginatedRecords = useMemo(() => {
+    const startIndex = (recordsPage - 1) * RECORDS_PER_PAGE
+    return availableRecords.slice(startIndex, startIndex + RECORDS_PER_PAGE)
+  }, [availableRecords, recordsPage])
+
+  // Reset page when records change
+  useEffect(() => {
+    setRecordsPage(1)
+  }, [availableRecords.length])
+
+  // ============ NEW: Grid Helper Functions ============
+
+  // Update a single cell value
+  const updateCellValue = (rowId: string, fieldName: string, newValue: string) => {
+    setEmployeeRows((prev) =>
+      prev.map((row) => {
+        if (row.id !== rowId) return row
+
+        const originalValue = row.fields[fieldName]?.originalValue || ''
+        const updatedFields = {
+          ...row.fields,
+          [fieldName]: {
+            value: newValue,
+            originalValue,
+            isModified: newValue !== originalValue,
+          },
+        }
+
+        // Recalculate completion status
+        const emptyCount = Object.values(updatedFields).filter((f) => !f.value.trim()).length
+        return {
+          ...row,
+          fields: updatedFields,
+          isComplete: emptyCount === 0,
+          emptyCount,
+        }
+      })
+    )
+  }
+
+  // Copy first row value to all rows for a column
+  const copyFirstToAll = (fieldName: string) => {
+    const firstValue = employeeRows[0]?.fields[fieldName]?.value
+    if (!firstValue) return
+
+    setEmployeeRows((prev) =>
+      prev.map((row) => {
+        const originalValue = row.fields[fieldName]?.originalValue || ''
+        const updatedFields = {
+          ...row.fields,
+          [fieldName]: {
+            value: firstValue,
+            originalValue,
+            isModified: firstValue !== originalValue,
+          },
+        }
+        const emptyCount = Object.values(updatedFields).filter((f) => !f.value.trim()).length
+        return {
+          ...row,
+          fields: updatedFields,
+          isComplete: emptyCount === 0,
+          emptyCount,
+        }
+      })
+    )
+    setActiveColumnMenu(null)
+  }
+
+  // Fill empty cells only for a column
+  const fillEmptyOnly = (fieldName: string, value: string) => {
+    if (!value) return
+
+    setEmployeeRows((prev) =>
+      prev.map((row) => {
+        const currentValue = row.fields[fieldName]?.value
+        if (currentValue && currentValue.trim()) return row // Skip non-empty
+
+        const originalValue = row.fields[fieldName]?.originalValue || ''
+        const updatedFields = {
+          ...row.fields,
+          [fieldName]: {
+            value,
+            originalValue,
+            isModified: value !== originalValue,
+          },
+        }
+        const emptyCount = Object.values(updatedFields).filter((f) => !f.value.trim()).length
+        return {
+          ...row,
+          fields: updatedFields,
+          isComplete: emptyCount === 0,
+          emptyCount,
+        }
+      })
+    )
+    setActiveColumnMenu(null)
+    setShowFillModal(null)
+    setCustomFillValue('')
+  }
+
+  // Clear all values for a column
+  const clearColumn = (fieldName: string) => {
+    setEmployeeRows((prev) =>
+      prev.map((row) => {
+        const originalValue = row.fields[fieldName]?.originalValue || ''
+        const updatedFields = {
+          ...row.fields,
+          [fieldName]: {
+            value: '',
+            originalValue,
+            isModified: originalValue !== '',
+          },
+        }
+        const emptyCount = Object.values(updatedFields).filter((f) => !f.value.trim()).length
+        return {
+          ...row,
+          fields: updatedFields,
+          isComplete: emptyCount === 0,
+          emptyCount,
+        }
+      })
+    )
+    setActiveColumnMenu(null)
+  }
+
+  // Get grid statistics
+  const getGridStats = () => {
+    const totalFields = employeeRows.length * fieldColumns.length
+    const filledFields = employeeRows.reduce(
+      (sum, row) => sum + Object.values(row.fields).filter((f) => f.value.trim()).length,
+      0
+    )
+    const completeRows = employeeRows.filter((r) => r.isComplete).length
+    const incompleteRows = employeeRows.length - completeRows
+    const percentage = totalFields > 0 ? Math.round((filledFields / totalFields) * 100) : 0
+
+    return { totalFields, filledFields, completeRows, incompleteRows, percentage }
+  }
+
+  // Get filtered and paginated rows
+  const getFilteredRows = () => {
+    let filtered = employeeRows
+
+    // Apply search filter
+    if (gridSearch) {
+      const search = gridSearch.toLowerCase()
+      filtered = filtered.filter((row) => row.label.toLowerCase().includes(search))
+    }
+
+    // Apply status filter
+    if (gridFilter === 'incomplete') {
+      filtered = filtered.filter((row) => !row.isComplete)
+    } else if (gridFilter === 'complete') {
+      filtered = filtered.filter((row) => row.isComplete)
+    }
+
+    return filtered
+  }
+
+  // Get paginated rows
+  const getPaginatedRows = () => {
+    const filtered = getFilteredRows()
+    const start = (gridPage - 1) * ROWS_PER_PAGE
+    const end = start + ROWS_PER_PAGE
+    return filtered.slice(start, end)
+  }
+
+  const filteredRowCount = getFilteredRows().length
+  const totalPages = Math.ceil(filteredRowCount / ROWS_PER_PAGE)
+
+  // Get first empty cell for "jump to empty"
+  const getFirstEmptyCell = (): { rowId: string; fieldName: string } | null => {
+    for (const row of employeeRows) {
+      for (const col of fieldColumns) {
+        if (!row.fields[col.name]?.value.trim()) {
+          return { rowId: row.id, fieldName: col.name }
+        }
+      }
+    }
+    return null
+  }
+
   const manualPlaceholders = template?.placeholders.filter((p) => p.type === 'manual') || []
-  const globalPlaceholders = manualPlaceholders.filter((p) => p.scope === 'global')
-  const perEmployeePlaceholders = manualPlaceholders.filter((p) => p.scope === 'per_employee')
 
   const canProceed = () => {
     switch (currentStep) {
@@ -388,15 +719,8 @@ export default function LetterGenerate() {
         return selectedRecords.length > 0
 
       case 'manual_values':
-        // Check all global placeholders are filled
-        const allGlobalFilled = globalValues.every(gv => gv.value && gv.value.trim())
-
-        // Check all per-employee placeholders are filled for all selected records
-        const allPerEmployeeFilled = perEmployeeValues.every(pev =>
-          pev.values.every(v => v.value && v.value.trim())
-        )
-
-        return allGlobalFilled && allPerEmployeeFilled
+        // NEW: All fields in all rows must be filled
+        return employeeRows.length > 0 && employeeRows.every((row) => row.isComplete)
 
       case 'generate':
         return true
@@ -409,7 +733,6 @@ export default function LetterGenerate() {
   const nextStep = () => {
     // Validate before proceeding
     if (currentStep === 'manual_values' && !canProceed()) {
-      setValidationAttempted(true)
       alert('Please fill all required placeholder values before proceeding')
       return
     }
@@ -425,7 +748,6 @@ export default function LetterGenerate() {
         break
       case 'manual_values':
         setAutoPreviewTriggered(false)
-        setValidationAttempted(false)  // Reset validation state
         setCurrentStep('generate')
         break
     }
@@ -655,6 +977,97 @@ export default function LetterGenerate() {
                         <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                       </div>
                     </div>
+
+                    {/* Filter Row */}
+                    <div className="flex items-center gap-2 mt-3 pt-3 border-t border-slate-200/50">
+                      <span className="text-xs font-medium text-slate-500 whitespace-nowrap">Filter:</span>
+                      {/* Column Selector */}
+                      <div className="relative">
+                        <select
+                          value={filterColumn}
+                          onChange={(e) => setFilterColumn(e.target.value)}
+                          className="appearance-none pl-2.5 pr-7 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:ring-2 focus:ring-indigo-500 focus:border-transparent cursor-pointer min-w-[100px]"
+                        >
+                          <option value="">Select column</option>
+                          {allColumns.length > 0 ? (
+                            allColumns.map((col) => (
+                              <option key={`filter-${col.table}.${col.name}`} value={col.name}>
+                                {col.name}
+                              </option>
+                            ))
+                          ) : (
+                            template.placeholders
+                              .filter((p) => p.type === 'database')
+                              .map((p) => (
+                                <option key={`filter-${p.name}`} value={p.column || p.name}>
+                                  {p.name}
+                                </option>
+                              ))
+                          )}
+                        </select>
+                        <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 text-slate-400 pointer-events-none" />
+                      </div>
+                      {/* Operator Selector */}
+                      <div className="relative">
+                        <select
+                          value={filterOperator}
+                          onChange={(e) => setFilterOperator(e.target.value)}
+                          className="appearance-none pl-2.5 pr-7 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:ring-2 focus:ring-indigo-500 focus:border-transparent cursor-pointer"
+                        >
+                          {FILTER_OPERATORS.map((op) => (
+                            <option key={op.value} value={op.value}>
+                              {op.label}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 text-slate-400 pointer-events-none" />
+                      </div>
+                      {/* Value Input */}
+                      <input
+                        type="text"
+                        value={filterValue}
+                        onChange={(e) => setFilterValue(e.target.value)}
+                        placeholder="Value..."
+                        className="flex-1 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-indigo-500 focus:border-transparent placeholder:text-slate-400 min-w-[80px]"
+                      />
+                      {/* Apply Button */}
+                      <button
+                        onClick={() => {
+                          if (filterColumn && filterValue) {
+                            setAppliedFilter({ column: filterColumn, operator: filterOperator, value: filterValue })
+                            setRecordsPage(1)
+                          }
+                        }}
+                        disabled={!filterColumn || !filterValue}
+                        className="px-3 py-1.5 bg-indigo-500 text-white text-xs font-medium rounded-lg hover:bg-indigo-600 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed transition-colors"
+                      >
+                        Apply
+                      </button>
+                      {/* Clear Button */}
+                      {appliedFilter && (
+                        <button
+                          onClick={() => {
+                            setAppliedFilter(null)
+                            setFilterColumn('')
+                            setFilterValue('')
+                            setRecordsPage(1)
+                          }}
+                          className="px-2.5 py-1.5 text-slate-500 hover:text-slate-700 hover:bg-slate-100 text-xs font-medium rounded-lg transition-colors"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Active Filter Badge */}
+                    {appliedFilter && (
+                      <div className="mt-2 flex items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-indigo-100 text-indigo-700 rounded-full text-xs font-medium">
+                          <Database className="w-3 h-3" />
+                          {appliedFilter.column} {appliedFilter.operator} "{appliedFilter.value}"
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Records List */}
@@ -686,12 +1099,17 @@ export default function LetterGenerate() {
                             <div className="w-1.5 h-1.5 rounded-full bg-green-500"></div>
                             <span className="text-xs font-bold text-slate-700">
                               {availableRecords.length} {availableRecords.length === 1 ? 'Record' : 'Records'} Available
+                              {totalRecordsPages > 1 && (
+                                <span className="text-slate-400 font-normal ml-1">
+                                  (Page {recordsPage} of {totalRecordsPages})
+                                </span>
+                              )}
                             </span>
                           </div>
                           <button
                             onClick={() => {
                               const newSelections = [...selectedRecords]
-                              for (const record of availableRecords) {
+                              for (const record of paginatedRecords) {
                                 if (!newSelections.find(r => r.id === record.id)) {
                                   newSelections.push(record)
                                 }
@@ -700,12 +1118,12 @@ export default function LetterGenerate() {
                             }}
                             className="text-xs font-bold text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 px-2.5 py-1.5 rounded-lg transition-all"
                           >
-                            Select all
+                            Select page
                           </button>
                         </div>
                         {/* Records */}
                         <div className="divide-y divide-slate-50">
-                          {availableRecords.map((record) => {
+                          {paginatedRecords.map((record) => {
                             const isSelected = selectedRecords.some(r => r.id === record.id)
                             return (
                               <button
@@ -746,6 +1164,56 @@ export default function LetterGenerate() {
                             )
                           })}
                         </div>
+
+                        {/* Pagination Controls */}
+                        {totalRecordsPages > 1 && (
+                          <div className="px-4 py-3 border-t border-slate-200 bg-gradient-to-r from-slate-50 to-slate-100/50 flex items-center justify-between">
+                            <button
+                              onClick={() => setRecordsPage(p => Math.max(1, p - 1))}
+                              disabled={recordsPage === 1}
+                              className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed hover:bg-white disabled:hover:bg-transparent text-slate-600"
+                            >
+                              <ChevronLeft className="w-3.5 h-3.5" />
+                              Previous
+                            </button>
+                            <div className="flex items-center gap-1">
+                              {Array.from({ length: Math.min(5, totalRecordsPages) }, (_, i) => {
+                                let pageNum: number
+                                if (totalRecordsPages <= 5) {
+                                  pageNum = i + 1
+                                } else if (recordsPage <= 3) {
+                                  pageNum = i + 1
+                                } else if (recordsPage >= totalRecordsPages - 2) {
+                                  pageNum = totalRecordsPages - 4 + i
+                                } else {
+                                  pageNum = recordsPage - 2 + i
+                                }
+                                return (
+                                  <button
+                                    key={pageNum}
+                                    onClick={() => setRecordsPage(pageNum)}
+                                    className={clsx(
+                                      'w-7 h-7 text-xs font-medium rounded-lg transition-colors',
+                                      recordsPage === pageNum
+                                        ? 'bg-indigo-500 text-white'
+                                        : 'text-slate-600 hover:bg-white'
+                                    )}
+                                  >
+                                    {pageNum}
+                                  </button>
+                                )
+                              })}
+                            </div>
+                            <button
+                              onClick={() => setRecordsPage(p => Math.min(totalRecordsPages, p + 1))}
+                              disabled={recordsPage === totalRecordsPages}
+                              className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed hover:bg-white disabled:hover:bg-transparent text-slate-600"
+                            >
+                              Next
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
                       </>
                     )}
                   </div>
@@ -853,366 +1321,438 @@ export default function LetterGenerate() {
           </div>
         )}
 
-        {/* Step 2: Manual Values */}
+        {/* Step 2: Review & Edit Data - Excel-style Grid */}
         {currentStep === 'manual_values' && (
           <div className="animate-in fade-in slide-in-from-right-4 duration-300">
-            {/* Step Header */}
-            <div className="mb-10 text-center">
-              <div className="inline-flex items-center justify-center w-20 h-20 rounded-3xl bg-gradient-to-br from-violet-500 via-purple-500 to-fuchsia-500 shadow-2xl shadow-purple-500/30 mb-5">
-                <Sparkles className="w-10 h-10 text-white" />
-              </div>
-              <h2 className="text-3xl font-bold text-slate-900 mb-2">Fill Custom Values</h2>
-              <p className="text-slate-600 text-lg">Complete the information below to personalize your letters</p>
-            </div>
-
-            <div className="max-w-4xl mx-auto space-y-6">
-              {/* Progress Indicator */}
-              <div className="bg-gradient-to-r from-violet-50 via-purple-50 to-fuchsia-50 rounded-2xl p-6 border border-purple-100 shadow-sm">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-3">
-                    {canProceed() ? (
-                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-green-400 to-emerald-500 flex items-center justify-center shadow-lg shadow-green-500/25">
-                        <CheckCircle2 className="w-7 h-7 text-white" />
+            {/* Progress Dashboard */}
+            {(() => {
+              const stats = getGridStats()
+              return (
+                <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-6">
+                  <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+                    {/* Progress Bar Section */}
+                    <div className="flex-1">
+                      <div className="flex items-center justify-between mb-2">
+                        <h2 className="text-lg font-bold text-slate-900">Review & Edit Data</h2>
+                        <span className="text-2xl font-bold text-slate-900">{stats.percentage}%</span>
                       </div>
-                    ) : (
-                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center shadow-lg shadow-amber-500/25">
-                        <AlertCircle className="w-7 h-7 text-white" />
+                      <div className="h-3 bg-slate-100 rounded-full overflow-hidden">
+                        <div
+                          className={clsx(
+                            'h-full rounded-full transition-all duration-500',
+                            stats.percentage === 100
+                              ? 'bg-gradient-to-r from-emerald-500 to-green-500'
+                              : 'bg-gradient-to-r from-violet-500 to-purple-500'
+                          )}
+                          style={{ width: `${stats.percentage}%` }}
+                        />
                       </div>
-                    )}
-                    <div>
-                      <h3 className="text-lg font-bold text-slate-900">
-                        {canProceed() ? 'All Set!' : 'Complete Required Fields'}
-                      </h3>
-                      <p className="text-sm text-slate-600">
-                        {(() => {
-                          const totalGlobal = globalValues.length
-                          const filledGlobal = globalValues.filter(v => v.value?.trim()).length
-                          const totalPerEmp = perEmployeeValues.reduce((sum, pev) => sum + pev.values.length, 0)
-                          const filledPerEmp = perEmployeeValues.reduce(
-                            (sum, pev) => sum + pev.values.filter(v => v.value?.trim()).length,
-                            0
-                          )
-                          const total = totalGlobal + totalPerEmp
-                          const filled = filledGlobal + filledPerEmp
-                          return canProceed()
-                            ? `All ${total} fields completed successfully`
-                            : `${filled} of ${total} fields completed`
-                        })()}
+                      <p className="text-sm text-slate-500 mt-2">
+                        {stats.filledFields} of {stats.totalFields} fields completed
                       </p>
                     </div>
-                  </div>
-                  {!canProceed() && (
-                    <div className="text-right">
-                      <div className="text-3xl font-bold text-slate-900">
-                        {(() => {
-                          const totalGlobal = globalValues.length
-                          const filledGlobal = globalValues.filter(v => v.value?.trim()).length
-                          const totalPerEmp = perEmployeeValues.reduce((sum, pev) => sum + pev.values.length, 0)
-                          const filledPerEmp = perEmployeeValues.reduce(
-                            (sum, pev) => sum + pev.values.filter(v => v.value?.trim()).length,
-                            0
-                          )
-                          const total = totalGlobal + totalPerEmp
-                          const filled = filledGlobal + filledPerEmp
-                          return Math.round((filled / total) * 100)
-                        })()}%
+
+                    {/* Stats Cards */}
+                    <div className="flex gap-4">
+                      <div className="flex items-center gap-3 px-4 py-3 bg-emerald-50 rounded-xl border border-emerald-100">
+                        <div className="w-10 h-10 bg-emerald-100 rounded-lg flex items-center justify-center">
+                          <Check className="w-5 h-5 text-emerald-600" />
+                        </div>
+                        <div>
+                          <div className="text-xl font-bold text-emerald-700">{stats.completeRows}</div>
+                          <div className="text-xs text-emerald-600 font-medium">Complete</div>
+                        </div>
                       </div>
-                      <p className="text-xs text-slate-500 font-medium">Complete</p>
-                    </div>
-                  )}
-                </div>
-                {!canProceed() && (
-                  <div className="mt-4">
-                    <div className="h-3 bg-white rounded-full overflow-hidden shadow-inner">
-                      <div
-                        className="h-full bg-gradient-to-r from-violet-500 to-fuchsia-500 transition-all duration-500 rounded-full"
-                        style={{
-                          width: `${(() => {
-                            const totalGlobal = globalValues.length
-                            const filledGlobal = globalValues.filter(v => v.value?.trim()).length
-                            const totalPerEmp = perEmployeeValues.reduce((sum, pev) => sum + pev.values.length, 0)
-                            const filledPerEmp = perEmployeeValues.reduce(
-                              (sum, pev) => sum + pev.values.filter(v => v.value?.trim()).length,
-                              0
-                            )
-                            const total = totalGlobal + totalPerEmp
-                            const filled = filledGlobal + filledPerEmp
-                            return Math.round((filled / total) * 100)
-                          })()}%`
-                        }}
-                      />
+                      <div className="flex items-center gap-3 px-4 py-3 bg-amber-50 rounded-xl border border-amber-100">
+                        <div className="w-10 h-10 bg-amber-100 rounded-lg flex items-center justify-center">
+                          <AlertCircle className="w-5 h-5 text-amber-600" />
+                        </div>
+                        <div>
+                          <div className="text-xl font-bold text-amber-700">{stats.incompleteRows}</div>
+                          <div className="text-xs text-amber-600 font-medium">Incomplete</div>
+                        </div>
+                      </div>
                     </div>
                   </div>
+                </div>
+              )
+            })()}
+
+            {/* Toolbar */}
+            <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 mb-4">
+              <div className="flex flex-wrap items-center gap-3">
+                {/* Search */}
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    type="text"
+                    value={gridSearch}
+                    onChange={(e) => {
+                      setGridSearch(e.target.value)
+                      setGridPage(1)
+                    }}
+                    placeholder="Search recipients..."
+                    className="w-full pl-10 pr-4 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-violet-500 focus:border-transparent"
+                  />
+                </div>
+
+                {/* Filter */}
+                <div className="flex items-center gap-1 bg-slate-100 rounded-lg p-1">
+                  {(['all', 'incomplete', 'complete'] as const).map((filter) => (
+                    <button
+                      key={filter}
+                      onClick={() => {
+                        setGridFilter(filter)
+                        setGridPage(1)
+                      }}
+                      className={clsx(
+                        'px-3 py-1.5 text-sm font-medium rounded-md transition-all',
+                        gridFilter === filter
+                          ? 'bg-white text-slate-900 shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      )}
+                    >
+                      {filter === 'all' ? 'All' : filter === 'incomplete' ? 'Incomplete' : 'Complete'}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Jump to Empty */}
+                {getGridStats().incompleteRows > 0 && (
+                  <button
+                    onClick={() => {
+                      const firstEmpty = getFirstEmptyCell()
+                      if (firstEmpty) {
+                        // Find the row and set filter to show it
+                        setGridFilter('incomplete')
+                        setGridPage(1)
+                        // Focus the cell after a short delay
+                        setTimeout(() => {
+                          const cell = document.querySelector(`[data-cell="${firstEmpty.rowId}-${firstEmpty.fieldName}"]`) as HTMLInputElement
+                          cell?.focus()
+                        }, 100)
+                      }
+                    }}
+                    className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-lg transition-colors"
+                  >
+                    <Zap className="w-4 h-4" />
+                    Jump to Empty
+                  </button>
                 )}
               </div>
+            </div>
 
-              {/* Global Values */}
-              {globalPlaceholders.length > 0 && (
-                <div className="bg-white rounded-3xl shadow-lg border border-slate-200 overflow-hidden">
-                  <div className="px-8 py-6 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600">
-                    <div className="flex items-center gap-4">
-                      <div className="w-14 h-14 bg-white/20 backdrop-blur-sm rounded-2xl flex items-center justify-center ring-4 ring-white/30">
-                        <Globe className="w-7 h-7 text-white" />
-                      </div>
-                      <div className="flex-1">
-                        <h3 className="text-lg font-bold text-white mb-1">Global Values</h3>
-                        <p className="text-sm text-amber-50">Same value for all {selectedRecords.length} recipient{selectedRecords.length > 1 ? 's' : ''}</p>
-                      </div>
-                      <div className="px-4 py-2 bg-white/20 backdrop-blur-sm rounded-xl">
-                        <div className="text-2xl font-bold text-white">{globalValues.length}</div>
-                        <div className="text-xs text-amber-50 font-medium">Field{globalValues.length !== 1 ? 's' : ''}</div>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="p-8 space-y-6 bg-gradient-to-b from-slate-50/50 to-white">
-                    {globalValues.map((gv, index) => {
-                      const placeholder = globalPlaceholders.find(p => p.name === gv.placeholder_name)
-                      const inputType = placeholder?.inputType || 'text'
-                      const isFilled = gv.value?.trim()
-                      return (
-                        <div key={gv.placeholder_name} className="group">
-                          <label className="flex items-center justify-between mb-3">
-                            <span className="text-base font-bold text-slate-800 flex items-center gap-2">
+            {/* Excel-style Grid */}
+            <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  {/* Header */}
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200">
+                      {/* Recipient Column */}
+                      <th className="sticky left-0 z-20 bg-slate-50 px-4 py-3 text-left font-bold text-slate-700 border-r border-slate-200 min-w-[180px]">
+                        <div className="flex items-center gap-2">
+                          <Users className="w-4 h-4 text-slate-400" />
+                          Recipient
+                        </div>
+                      </th>
+                      {/* Field Columns */}
+                      {fieldColumns.map((col) => (
+                        <th key={col.name} className="px-3 py-3 text-left min-w-[160px] relative">
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <div className="font-bold text-slate-700 truncate">{col.displayName}</div>
                               <div className={clsx(
-                                "w-2 h-2 rounded-full transition-all",
-                                isFilled ? "bg-green-500" : "bg-slate-300 group-hover:bg-amber-400"
-                              )} />
-                              {gv.placeholder_name.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
-                            </span>
-                            <code className="text-xs px-2.5 py-1 bg-amber-100 text-amber-700 rounded-lg font-mono font-semibold">
-                              @{gv.placeholder_name}
-                            </code>
-                          </label>
-                          {inputType === 'textarea' ? (
-                            <textarea
-                              value={gv.value}
-                              onChange={(e) => {
-                                const newValues = [...globalValues]
-                                newValues[index] = { ...gv, value: e.target.value }
-                                setGlobalValues(newValues)
-                              }}
-                              placeholder={`Enter ${gv.placeholder_name.replace(/_/g, ' ')}...`}
-                              rows={4}
-                              className={clsx(
-                                "w-full px-5 py-4 rounded-2xl text-base transition-all resize-none font-medium shadow-sm",
-                                validationAttempted && !gv.value?.trim()
-                                  ? "bg-red-50 border-2 border-red-400 focus:ring-4 focus:ring-red-500/20 focus:border-red-500 placeholder:text-red-300"
-                                  : "bg-white border-2 border-slate-200 focus:ring-4 focus:ring-amber-500/20 focus:border-amber-500 hover:border-amber-300 placeholder:text-slate-400"
-                              )}
-                            />
-                          ) : inputType === 'date' ? (
-                            <input
-                              type="date"
-                              value={gv.value}
-                              onChange={(e) => {
-                                const newValues = [...globalValues]
-                                newValues[index] = { ...gv, value: e.target.value }
-                                setGlobalValues(newValues)
-                              }}
-                              className={clsx(
-                                "w-full px-5 py-4 rounded-2xl text-base transition-all font-medium shadow-sm",
-                                validationAttempted && !gv.value?.trim()
-                                  ? "bg-red-50 border-2 border-red-400 focus:ring-4 focus:ring-red-500/20 focus:border-red-500"
-                                  : "bg-white border-2 border-slate-200 focus:ring-4 focus:ring-amber-500/20 focus:border-amber-500 hover:border-amber-300"
-                              )}
-                            />
-                          ) : (
-                            <input
-                              type="text"
-                              value={gv.value}
-                              onChange={(e) => {
-                                const newValues = [...globalValues]
-                                newValues[index] = { ...gv, value: e.target.value }
-                                setGlobalValues(newValues)
-                              }}
-                              placeholder={`Enter ${gv.placeholder_name.replace(/_/g, ' ')}...`}
-                              className={clsx(
-                                "w-full px-5 py-4 rounded-2xl text-base transition-all font-medium shadow-sm",
-                                validationAttempted && !gv.value?.trim()
-                                  ? "bg-red-50 border-2 border-red-400 focus:ring-4 focus:ring-red-500/20 focus:border-red-500 placeholder:text-red-300"
-                                  : "bg-white border-2 border-slate-200 focus:ring-4 focus:ring-amber-500/20 focus:border-amber-500 hover:border-amber-300 placeholder:text-slate-400"
-                              )}
-                            />
-                          )}
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Per-Employee Values */}
-              {perEmployeePlaceholders.length > 0 && (
-                <div className="bg-white rounded-3xl shadow-lg border border-slate-200 overflow-hidden">
-                  <div className="px-8 py-6 bg-gradient-to-r from-indigo-500 via-purple-500 to-indigo-600">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-4">
-                        <div className="w-14 h-14 bg-white/20 backdrop-blur-sm rounded-2xl flex items-center justify-center ring-4 ring-white/30">
-                          <Users className="w-7 h-7 text-white" />
-                        </div>
-                        <div className="flex-1">
-                          <h3 className="text-lg font-bold text-white mb-1">Per-Recipient Values</h3>
-                          <p className="text-sm text-indigo-50">Customize for each individual recipient</p>
-                        </div>
-                      </div>
-                      <div className="px-4 py-2 bg-white/20 backdrop-blur-sm rounded-xl">
-                        <div className="text-2xl font-bold text-white">{selectedRecords.length}</div>
-                        <div className="text-xs text-indigo-50 font-medium">Recipient{selectedRecords.length !== 1 ? 's' : ''}</div>
-                      </div>
-                    </div>
-                    <div className="mt-4 flex items-center justify-between">
-                      {perEmployeeValues.length > 1 && perEmployeeValues[0]?.values.some(v => v.value) && (
-                        <button
-                          onClick={() => {
-                            const firstRowValues = perEmployeeValues[0].values
-                            setPerEmployeeValues(perEmployeeValues.map(pev => ({
-                              ...pev,
-                              values: pev.values.map((v, i) => ({
-                                ...v,
-                                value: firstRowValues[i]?.value || v.value
-                              }))
-                            })))
-                          }}
-                          className="flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-white/20 backdrop-blur-sm border-2 border-white/30 rounded-xl hover:bg-white/30 transition-all shadow-lg"
-                        >
-                          <Copy className="w-4 h-4" />
-                          Copy First Row to All
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="bg-slate-50 border-b border-slate-100">
-                          <th className="px-4 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wide w-48">
-                            Recipient
-                          </th>
-                          {perEmployeePlaceholders.map((p) => (
-                            <th key={p.name} className="px-4 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wide min-w-[180px]">
-                              {p.name.replace(/_/g, ' ')}
-                            </th>
-                          ))}
-                          <th className="px-4 py-3 w-16"></th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-50">
-                        {perEmployeeValues.map((pev, empIndex) => {
-                          const record = selectedRecords.find(r => r.id === pev.employee_id)
-                          const isComplete = pev.values.every(v => v.value.trim() !== '')
-                          return (
-                            <tr
-                              key={pev.employee_id}
-                              className={clsx(
-                                'transition-colors',
-                                isComplete ? 'bg-emerald-50/50' : 'hover:bg-slate-50'
-                              )}
-                            >
-                              <td className="px-4 py-3">
-                                <div className="flex items-center gap-2">
-                                  <span className="w-6 h-6 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-500 flex items-center justify-center text-[10px] font-bold text-white flex-shrink-0">
-                                    {empIndex + 1}
-                                  </span>
-                                  <span className="font-medium text-slate-700 truncate max-w-[140px]">
-                                    {record?.label || pev.employee_id}
-                                  </span>
-                                </div>
-                              </td>
-                              {pev.values.map((v, valIndex) => {
-                                const placeholder = perEmployeePlaceholders.find(p => p.name === v.placeholder_name)
-                                const inputType = placeholder?.inputType || 'text'
-                                return (
-                                  <td key={v.placeholder_name} className="px-4 py-2">
-                                    {inputType === 'textarea' ? (
-                                      <textarea
-                                        value={v.value}
-                                        onChange={(e) => {
-                                          const newPerEmpValues = [...perEmployeeValues]
-                                          newPerEmpValues[empIndex].values[valIndex] = { ...v, value: e.target.value }
-                                          setPerEmployeeValues(newPerEmpValues)
-                                        }}
-                                        placeholder="Enter value..."
-                                        rows={2}
-                                        className={clsx(
-                                          'w-full px-3 py-2 rounded-lg text-sm transition-all resize-none',
-                                          validationAttempted && !v.value?.trim()
-                                            ? 'border-2 border-red-300 bg-red-50 focus:ring-2 focus:ring-red-500 focus:border-red-500'
-                                            : v.value
-                                            ? 'border border-emerald-200 bg-emerald-50/50 focus:ring-2 focus:ring-emerald-500 focus:border-transparent'
-                                            : 'border border-slate-200 bg-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent'
-                                        )}
-                                      />
-                                    ) : inputType === 'date' ? (
-                                      <input
-                                        type="date"
-                                        value={v.value}
-                                        onChange={(e) => {
-                                          const newPerEmpValues = [...perEmployeeValues]
-                                          newPerEmpValues[empIndex].values[valIndex] = { ...v, value: e.target.value }
-                                          setPerEmployeeValues(newPerEmpValues)
-                                        }}
-                                        className={clsx(
-                                          'w-full px-3 py-2 rounded-lg text-sm transition-all',
-                                          validationAttempted && !v.value?.trim()
-                                            ? 'border-2 border-red-300 bg-red-50 focus:ring-2 focus:ring-red-500 focus:border-red-500'
-                                            : v.value
-                                            ? 'border border-emerald-200 bg-emerald-50/50 focus:ring-2 focus:ring-emerald-500 focus:border-transparent'
-                                            : 'border border-slate-200 bg-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent'
-                                        )}
-                                      />
-                                    ) : (
-                                      <input
-                                        type="text"
-                                        value={v.value}
-                                        onChange={(e) => {
-                                          const newPerEmpValues = [...perEmployeeValues]
-                                          newPerEmpValues[empIndex].values[valIndex] = { ...v, value: e.target.value }
-                                          setPerEmployeeValues(newPerEmpValues)
-                                        }}
-                                        placeholder="Enter value..."
-                                        className={clsx(
-                                          'w-full px-3 py-2 rounded-lg text-sm transition-all',
-                                          validationAttempted && !v.value?.trim()
-                                            ? 'border-2 border-red-300 bg-red-50 focus:ring-2 focus:ring-red-500 focus:border-red-500'
-                                            : v.value
-                                            ? 'border border-emerald-200 bg-emerald-50/50 focus:ring-2 focus:ring-emerald-500 focus:border-transparent'
-                                            : 'border border-slate-200 bg-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent'
-                                        )}
-                                      />
+                                'text-[10px] font-medium px-1.5 py-0.5 rounded mt-1 inline-block',
+                                col.type === 'database'
+                                  ? 'bg-blue-100 text-blue-700'
+                                  : 'bg-violet-100 text-violet-700'
+                              )}>
+                                {col.type === 'database' ? '📊 Auto' : '✏️ Manual'}
+                              </div>
+                            </div>
+                            {/* Column Menu Button */}
+                            <div className="relative">
+                              <button
+                                onClick={() => setActiveColumnMenu(activeColumnMenu === col.name ? null : col.name)}
+                                className="p-1.5 hover:bg-slate-200 rounded-md transition-colors"
+                              >
+                                <ChevronDown className="w-4 h-4 text-slate-500" />
+                              </button>
+                              {/* Column Dropdown Menu */}
+                              {activeColumnMenu === col.name && (
+                                <>
+                                  <div
+                                    className="fixed inset-0 z-30"
+                                    onClick={() => setActiveColumnMenu(null)}
+                                  />
+                                  <div className="absolute right-0 top-full mt-1 w-56 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-40">
+                                    <div className="px-3 py-1.5 text-xs font-bold text-slate-400 uppercase">
+                                      Fill Column
+                                    </div>
+                                    <button
+                                      onClick={() => copyFirstToAll(col.name)}
+                                      disabled={!employeeRows[0]?.fields[col.name]?.value}
+                                      className="w-full px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                                    >
+                                      <CopyPlus className="w-4 h-4 text-slate-400" />
+                                      Copy first row to all
+                                    </button>
+                                    <button
+                                      onClick={() => setShowFillModal(col.name)}
+                                      className="w-full px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                                    >
+                                      <Sparkles className="w-4 h-4 text-slate-400" />
+                                      Fill empty cells...
+                                    </button>
+                                    {col.inputType === 'date' && (
+                                      <button
+                                        onClick={() => fillEmptyOnly(col.name, new Date().toISOString().split('T')[0])}
+                                        className="w-full px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                                      >
+                                        <Calendar className="w-4 h-4 text-slate-400" />
+                                        Fill with today's date
+                                      </button>
                                     )}
-                                  </td>
-                                )
-                              })}
-                              <td className="px-4 py-3">
-                                {isComplete && (
-                                  <div className="w-6 h-6 bg-emerald-100 rounded-full flex items-center justify-center">
-                                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                    <div className="border-t border-slate-100 my-1" />
+                                    <button
+                                      onClick={() => clearColumn(col.name)}
+                                      className="w-full px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 flex items-center gap-2"
+                                    >
+                                      <Eraser className="w-4 h-4" />
+                                      Clear all values
+                                    </button>
                                   </div>
-                                )}
-                              </td>
-                            </tr>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </th>
+                      ))}
+                      {/* Status Column */}
+                      <th className="px-4 py-3 w-20 text-center font-bold text-slate-700">Status</th>
+                    </tr>
+                  </thead>
+
+                  {/* Body */}
+                  <tbody className="divide-y divide-slate-100">
+                    {getPaginatedRows().map((row, rowIndex) => (
+                      <tr
+                        key={row.id}
+                        className={clsx(
+                          'transition-colors',
+                          row.isComplete ? 'bg-emerald-50/30' : 'hover:bg-slate-50'
+                        )}
+                      >
+                        {/* Recipient Name */}
+                        <td className={clsx(
+                          'sticky left-0 z-10 px-4 py-2 border-r border-slate-200 font-medium',
+                          row.isComplete ? 'bg-emerald-50/50' : 'bg-white'
+                        )}>
+                          <div className="flex items-center gap-2">
+                            <span className={clsx(
+                              'w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold text-white flex-shrink-0',
+                              row.isComplete
+                                ? 'bg-emerald-500'
+                                : 'bg-gradient-to-br from-violet-500 to-purple-500'
+                            )}>
+                              {(gridPage - 1) * ROWS_PER_PAGE + rowIndex + 1}
+                            </span>
+                            <span className="truncate text-slate-900">{row.label}</span>
+                          </div>
+                        </td>
+
+                        {/* Field Cells */}
+                        {fieldColumns.map((col) => {
+                          const cell = row.fields[col.name]
+                          const isEmpty = !cell?.value.trim()
+                          return (
+                            <td key={col.name} className="px-2 py-1.5">
+                              {col.inputType === 'date' ? (
+                                <input
+                                  type="date"
+                                  data-cell={`${row.id}-${col.name}`}
+                                  value={cell?.value || ''}
+                                  onChange={(e) => updateCellValue(row.id, col.name, e.target.value)}
+                                  className={clsx(
+                                    'w-full px-3 py-2 text-sm rounded-lg border transition-all',
+                                    isEmpty
+                                      ? 'border-amber-300 bg-amber-50 focus:ring-2 focus:ring-amber-500 focus:border-amber-500'
+                                      : cell?.isModified
+                                      ? 'border-blue-300 bg-blue-50 focus:ring-2 focus:ring-blue-500 focus:border-blue-500'
+                                      : 'border-slate-200 bg-white focus:ring-2 focus:ring-violet-500 focus:border-violet-500'
+                                  )}
+                                />
+                              ) : col.inputType === 'textarea' ? (
+                                <textarea
+                                  data-cell={`${row.id}-${col.name}`}
+                                  value={cell?.value || ''}
+                                  onChange={(e) => updateCellValue(row.id, col.name, e.target.value)}
+                                  placeholder={isEmpty ? 'Required' : ''}
+                                  rows={2}
+                                  className={clsx(
+                                    'w-full px-3 py-2 text-sm rounded-lg border transition-all resize-none',
+                                    isEmpty
+                                      ? 'border-amber-300 bg-amber-50 placeholder:text-amber-400 focus:ring-2 focus:ring-amber-500 focus:border-amber-500'
+                                      : cell?.isModified
+                                      ? 'border-blue-300 bg-blue-50 focus:ring-2 focus:ring-blue-500 focus:border-blue-500'
+                                      : 'border-slate-200 bg-white focus:ring-2 focus:ring-violet-500 focus:border-violet-500'
+                                  )}
+                                />
+                              ) : (
+                                <input
+                                  type="text"
+                                  data-cell={`${row.id}-${col.name}`}
+                                  value={cell?.value || ''}
+                                  onChange={(e) => updateCellValue(row.id, col.name, e.target.value)}
+                                  placeholder={isEmpty ? 'Required' : ''}
+                                  className={clsx(
+                                    'w-full px-3 py-2 text-sm rounded-lg border transition-all',
+                                    isEmpty
+                                      ? 'border-amber-300 bg-amber-50 placeholder:text-amber-400 focus:ring-2 focus:ring-amber-500 focus:border-amber-500'
+                                      : cell?.isModified
+                                      ? 'border-blue-300 bg-blue-50 focus:ring-2 focus:ring-blue-500 focus:border-blue-500'
+                                      : 'border-slate-200 bg-white focus:ring-2 focus:ring-violet-500 focus:border-violet-500'
+                                  )}
+                                />
+                              )}
+                            </td>
                           )
                         })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
 
-              {manualPlaceholders.length === 0 && (
-                <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-12 text-center">
-                  <div className="w-16 h-16 bg-emerald-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
-                    <Check className="w-8 h-8 text-emerald-500" />
+                        {/* Status */}
+                        <td className="px-4 py-2 text-center">
+                          {row.isComplete ? (
+                            <span className="inline-flex items-center justify-center w-7 h-7 bg-emerald-100 rounded-full">
+                              <Check className="w-4 h-4 text-emerald-600" />
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center justify-center px-2 py-1 bg-amber-100 text-amber-700 text-xs font-bold rounded-full">
+                              {row.emptyCount}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Pagination */}
+              {totalPages > 1 && (
+                <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
+                  <span className="text-sm text-slate-600">
+                    Showing {(gridPage - 1) * ROWS_PER_PAGE + 1}-{Math.min(gridPage * ROWS_PER_PAGE, filteredRowCount)} of {filteredRowCount}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setGridPage((p) => Math.max(1, p - 1))}
+                      disabled={gridPage === 1}
+                      className="p-2 hover:bg-slate-200 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <ChevronLeft className="w-5 h-5" />
+                    </button>
+                    <div className="flex items-center gap-1">
+                      {Array.from({ length: totalPages }, (_, i) => i + 1)
+                        .filter((page) => {
+                          if (totalPages <= 7) return true
+                          if (page === 1 || page === totalPages) return true
+                          if (Math.abs(page - gridPage) <= 1) return true
+                          return false
+                        })
+                        .map((page, index, arr) => {
+                          const showEllipsis = index > 0 && page - arr[index - 1] > 1
+                          return (
+                            <span key={page} className="flex items-center">
+                              {showEllipsis && <span className="px-2 text-slate-400">...</span>}
+                              <button
+                                onClick={() => setGridPage(page)}
+                                className={clsx(
+                                  'w-8 h-8 rounded-lg text-sm font-medium transition-colors',
+                                  gridPage === page
+                                    ? 'bg-violet-500 text-white'
+                                    : 'hover:bg-slate-200 text-slate-700'
+                                )}
+                              >
+                                {page}
+                              </button>
+                            </span>
+                          )
+                        })}
+                    </div>
+                    <button
+                      onClick={() => setGridPage((p) => Math.min(totalPages, p + 1))}
+                      disabled={gridPage === totalPages}
+                      className="p-2 hover:bg-slate-200 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <ChevronRight className="w-5 h-5" />
+                    </button>
                   </div>
-                  <h3 className="text-lg font-bold text-slate-900 mb-2">No Manual Values Required</h3>
-                  <p className="text-slate-500">All placeholders are mapped to database fields.</p>
                 </div>
               )}
             </div>
 
+            {/* Fill Value Modal */}
+            {showFillModal && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+                <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
+                  <div className="px-6 py-4 border-b border-slate-200 bg-gradient-to-r from-violet-50 to-purple-50">
+                    <h3 className="text-lg font-bold text-slate-900">Fill Empty Cells</h3>
+                    <p className="text-sm text-slate-600 mt-1">
+                      Enter a value to fill all empty cells in "{fieldColumns.find((c) => c.name === showFillModal)?.displayName}"
+                    </p>
+                  </div>
+                  <div className="p-6">
+                    {fieldColumns.find((c) => c.name === showFillModal)?.inputType === 'date' ? (
+                      <input
+                        type="date"
+                        value={customFillValue}
+                        onChange={(e) => setCustomFillValue(e.target.value)}
+                        className="w-full px-4 py-3 border border-slate-300 rounded-xl text-base focus:ring-2 focus:ring-violet-500 focus:border-violet-500"
+                      />
+                    ) : fieldColumns.find((c) => c.name === showFillModal)?.inputType === 'textarea' ? (
+                      <textarea
+                        value={customFillValue}
+                        onChange={(e) => setCustomFillValue(e.target.value)}
+                        placeholder="Enter value..."
+                        rows={4}
+                        className="w-full px-4 py-3 border border-slate-300 rounded-xl text-base focus:ring-2 focus:ring-violet-500 focus:border-violet-500 resize-none"
+                      />
+                    ) : (
+                      <input
+                        type="text"
+                        value={customFillValue}
+                        onChange={(e) => setCustomFillValue(e.target.value)}
+                        placeholder="Enter value..."
+                        className="w-full px-4 py-3 border border-slate-300 rounded-xl text-base focus:ring-2 focus:ring-violet-500 focus:border-violet-500"
+                        autoFocus
+                      />
+                    )}
+                  </div>
+                  <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex justify-end gap-3">
+                    <button
+                      onClick={() => {
+                        setShowFillModal(null)
+                        setCustomFillValue('')
+                      }}
+                      className="px-4 py-2 text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-200 rounded-lg transition-colors"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      onClick={() => fillEmptyOnly(showFillModal, customFillValue)}
+                      disabled={!customFillValue.trim()}
+                      className="px-4 py-2 text-sm font-medium text-white bg-violet-500 hover:bg-violet-600 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      Fill Empty Cells
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Navigation */}
-            <div className="mt-8 flex items-center justify-between max-w-3xl mx-auto">
+            <div className="mt-6 flex items-center justify-between">
               <button
                 onClick={prevStep}
                 className="flex items-center gap-2 px-4 py-2.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-all font-medium"
@@ -1220,13 +1760,27 @@ export default function LetterGenerate() {
                 <ArrowLeft className="w-4 h-4" />
                 Back
               </button>
-              <button
-                onClick={nextStep}
-                className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-violet-500 to-purple-500 text-white font-semibold rounded-xl hover:from-violet-600 hover:to-purple-600 shadow-lg shadow-violet-500/25 transition-all"
-              >
-                Continue to Preview
-                <ArrowRight className="w-4 h-4" />
-              </button>
+
+              {canProceed() ? (
+                <button
+                  onClick={nextStep}
+                  className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-emerald-500 to-green-500 text-white font-semibold rounded-xl hover:from-emerald-600 hover:to-green-600 shadow-lg shadow-emerald-500/25 transition-all"
+                >
+                  <Check className="w-5 h-5" />
+                  Continue to Generate
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              ) : (
+                <div className="flex items-center gap-3 px-5 py-3 bg-amber-50 border border-amber-200 rounded-xl">
+                  <AlertCircle className="w-5 h-5 text-amber-600" />
+                  <div>
+                    <p className="text-sm font-semibold text-amber-800">
+                      {getGridStats().incompleteRows} recipient{getGridStats().incompleteRows > 1 ? 's' : ''} incomplete
+                    </p>
+                    <p className="text-xs text-amber-600">Fill all fields to continue</p>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1323,10 +1877,24 @@ export default function LetterGenerate() {
                             <LetterRenderer
                               template={template}
                               employeeData={pdfPreview.employee_data}
-                              manualValues={[
-                                ...globalValues.filter((v) => v.value),
-                                ...(perEmployeeValues.find((pev) => pev.employee_id === (previewRecordId || selectedRecords[0]?.id))?.values.filter((v) => v.value) || []),
-                              ]}
+                              manualValues={(() => {
+                                // Use grid values if available (new flow)
+                                const currentRecordId = previewRecordId || selectedRecords[0]?.id
+                                const employeeRow = employeeRows.find((row) => row.id === currentRecordId)
+                                if (employeeRow) {
+                                  return Object.entries(employeeRow.fields)
+                                    .filter(([_, cell]) => cell.value.trim())
+                                    .map(([fieldName, cell]) => ({
+                                      placeholder_name: fieldName,
+                                      value: cell.value,
+                                    }))
+                                }
+                                // Fallback to legacy format
+                                return [
+                                  ...globalValues.filter((v) => v.value),
+                                  ...(perEmployeeValues.find((pev) => pev.employee_id === currentRecordId)?.values.filter((v) => v.value) || []),
+                                ]
+                              })()}
                               scale={1}
                             />
                           </div>
@@ -1366,10 +1934,24 @@ export default function LetterGenerate() {
                     ref={letterRendererRef}
                     template={template}
                     employeeData={pdfPreview.employee_data}
-                    manualValues={[
-                      ...globalValues.filter((v) => v.value),
-                      ...(perEmployeeValues.find((pev) => pev.employee_id === (previewRecordId || selectedRecords[0]?.id))?.values.filter((v) => v.value) || []),
-                    ]}
+                    manualValues={(() => {
+                      // Use grid values if available (new flow)
+                      const currentRecordId = previewRecordId || selectedRecords[0]?.id
+                      const employeeRow = employeeRows.find((row) => row.id === currentRecordId)
+                      if (employeeRow) {
+                        return Object.entries(employeeRow.fields)
+                          .filter(([_, cell]) => cell.value.trim())
+                          .map(([fieldName, cell]) => ({
+                            placeholder_name: fieldName,
+                            value: cell.value,
+                          }))
+                      }
+                      // Fallback to legacy format
+                      return [
+                        ...globalValues.filter((v) => v.value),
+                        ...(perEmployeeValues.find((pev) => pev.employee_id === currentRecordId)?.values.filter((v) => v.value) || []),
+                      ]
+                    })()}
                     scale={1}
                   />
                 </div>
