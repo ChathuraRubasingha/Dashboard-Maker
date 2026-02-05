@@ -18,6 +18,7 @@ TENANT_TABLES = [
     "database_connection_metadata",
     "letterheads",
     "custom_placeholders",
+    "letter_data_sources",
     # Parent tables
     "dashboards",
     "visualizations",
@@ -29,6 +30,7 @@ TENANT_TABLES = [
     "dashboard_filters",
     "visualization_customizations",
     "excel_template_reports",
+    "generated_letters",
 ]
 
 # Tables that should NOT be cloned (shared across tenants)
