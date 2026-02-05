@@ -81,7 +81,7 @@ const STEP_CONFIG = {
   manual_values: {
     number: 2,
     title: 'Review & Edit Data',
-    description: 'Complete all fields for each recipient',
+    description: 'Review and edit all field values before generating',
     icon: Table2,
     color: 'violet',
   },
@@ -739,12 +739,8 @@ export default function LetterGenerate() {
 
     switch (currentStep) {
       case 'records':
-        if (manualPlaceholders.length > 0) {
-          setCurrentStep('manual_values')
-        } else {
-          setAutoPreviewTriggered(false)
-          setCurrentStep('generate')
-        }
+        // Always go to Review & Edit step
+        setCurrentStep('manual_values')
         break
       case 'manual_values':
         setAutoPreviewTriggered(false)
@@ -759,18 +755,14 @@ export default function LetterGenerate() {
         setCurrentStep('records')
         break
       case 'generate':
-        if (manualPlaceholders.length > 0) {
-          setCurrentStep('manual_values')
-        } else {
-          setCurrentStep('records')
-        }
+        // Always go back to Review & Edit step
+        setCurrentStep('manual_values')
         break
     }
   }
 
-  const steps: Step[] = manualPlaceholders.length > 0
-    ? ['records', 'manual_values', 'generate']
-    : ['records', 'generate']
+  // Always show Review & Edit step so users can edit all field values (database + manual)
+  const steps: Step[] = ['records', 'manual_values', 'generate']
 
   const currentStepIndex = steps.indexOf(currentStep)
 
