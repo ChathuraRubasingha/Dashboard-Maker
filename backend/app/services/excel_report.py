@@ -77,9 +77,10 @@ class ExcelReportService:
             mappings={},
         )
         self.db.add(report)
+        await self.db.flush()
+        report_id = report.id
         await self.db.commit()
-        await self.db.refresh(report)
-        return report
+        return await self.get_report(report_id)
 
     async def update_report(
         self, report_id: int, data: ExcelTemplateReportUpdate
@@ -104,9 +105,10 @@ class ExcelReportService:
         for field, value in update_data.items():
             setattr(report, field, value)
 
+        await self.db.flush()
+        report_id_to_fetch = report.id
         await self.db.commit()
-        await self.db.refresh(report)
-        return report
+        return await self.get_report(report_id_to_fetch)
 
     async def delete_report(self, report_id: int) -> bool:
         """Delete an Excel template report and its template file."""
@@ -163,7 +165,6 @@ class ExcelReportService:
         report.mappings = {}  # Reset mappings when template changes
 
         await self.db.commit()
-        await self.db.refresh(report)
 
         return placeholders, filename
 
@@ -214,9 +215,10 @@ class ExcelReportService:
 
         report.mappings = mappings_dict
 
+        await self.db.flush()
+        report_id_to_fetch = report.id
         await self.db.commit()
-        await self.db.refresh(report)
-        return report
+        return await self.get_report(report_id_to_fetch)
 
     async def generate_excel(
         self, report_id: int, data_fetcher: callable
@@ -330,9 +332,10 @@ class ExcelReportService:
         report.share_token = secrets.token_urlsafe(32)
         report.is_public = True
 
+        await self.db.flush()
+        report_id_to_fetch = report.id
         await self.db.commit()
-        await self.db.refresh(report)
-        return report
+        return await self.get_report(report_id_to_fetch)
 
     async def revoke_share(self, report_id: int) -> Optional[ExcelTemplateReport]:
         """Revoke sharing for a report."""
@@ -343,9 +346,10 @@ class ExcelReportService:
         report.share_token = None
         report.is_public = False
 
+        await self.db.flush()
+        report_id_to_fetch = report.id
         await self.db.commit()
-        await self.db.refresh(report)
-        return report
+        return await self.get_report(report_id_to_fetch)
 
     async def duplicate_report(
         self, report_id: int, new_name: Optional[str] = None
@@ -376,6 +380,7 @@ class ExcelReportService:
         )
 
         self.db.add(duplicate)
+        await self.db.flush()
+        duplicate_id = duplicate.id
         await self.db.commit()
-        await self.db.refresh(duplicate)
-        return duplicate
+        return await self.get_report(duplicate_id)

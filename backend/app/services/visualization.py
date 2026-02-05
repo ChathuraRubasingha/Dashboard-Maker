@@ -121,9 +121,10 @@ class VisualizationService:
             **data.model_dump(),
         )
         self.db.add(customization)
+        await self.db.flush()
+        viz_id = customization.visualization_id
         await self.db.commit()
-        await self.db.refresh(customization)
-        return customization
+        return await self.get_customization(viz_id)
 
     async def update_customization(
         self,
@@ -141,9 +142,10 @@ class VisualizationService:
         for field, value in update_data.items():
             setattr(customization, field, value)
 
+        await self.db.flush()
+        viz_id = customization.visualization_id
         await self.db.commit()
-        await self.db.refresh(customization)
-        return customization
+        return await self.get_customization(viz_id)
 
     async def delete_customization(self, visualization_id: int) -> bool:
         """Delete customization for a visualization."""

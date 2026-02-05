@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
 import io
 
-from app.core.database import get_db
+from app.core.database import get_tenant_db
 from app.core.security import verify_api_key
 from app.services.report import ReportService
 from app.schemas.report import (
@@ -26,7 +26,7 @@ router = APIRouter()
 async def list_reports(
     include_archived: bool = False,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Get all reports."""
     service = ReportService(db)
@@ -52,7 +52,7 @@ async def list_reports(
 async def get_report(
     report_id: int,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Get a single report by ID."""
     service = ReportService(db)
@@ -68,7 +68,7 @@ async def get_report(
 @router.get("/shared/{share_token}", response_model=ReportResponse)
 async def get_shared_report(
     share_token: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Get a shared report by token (no authentication required)."""
     service = ReportService(db)
@@ -85,7 +85,7 @@ async def get_shared_report(
 async def create_report(
     data: ReportCreate,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Create a new report."""
     service = ReportService(db)
@@ -98,7 +98,7 @@ async def update_report(
     report_id: int,
     data: ReportUpdate,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Update a report."""
     service = ReportService(db)
@@ -115,7 +115,7 @@ async def update_report(
 async def delete_report(
     report_id: int,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Delete a report."""
     service = ReportService(db)
@@ -134,7 +134,7 @@ async def delete_report(
 async def share_report(
     report_id: int,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Generate a share link for a report."""
     service = ReportService(db)
@@ -157,7 +157,7 @@ async def share_report(
 async def revoke_share(
     report_id: int,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Revoke sharing for a report."""
     service = ReportService(db)
@@ -177,7 +177,7 @@ async def duplicate_report(
     report_id: int,
     name: str = None,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Duplicate a report."""
     service = ReportService(db)
@@ -197,7 +197,7 @@ async def duplicate_report(
 async def export_pdf(
     report_id: int,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Export report as PDF."""
     service = ReportService(db)
@@ -220,7 +220,7 @@ async def export_pdf(
 async def export_excel(
     report_id: int,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Export report data as Excel."""
     service = ReportService(db)

@@ -59,9 +59,10 @@ class ReportService:
             settings=settings_data,
         )
         self.db.add(report)
+        await self.db.flush()
+        report_id = report.id
         await self.db.commit()
-        await self.db.refresh(report)
-        return report
+        return await self.get_report(report_id)
 
     async def update_report(self, report_id: int, data: ReportUpdate) -> Optional[Report]:
         """Update a report."""
@@ -86,9 +87,10 @@ class ReportService:
         for field, value in update_data.items():
             setattr(report, field, value)
 
+        await self.db.flush()
+        report_id_to_fetch = report.id
         await self.db.commit()
-        await self.db.refresh(report)
-        return report
+        return await self.get_report(report_id_to_fetch)
 
     async def delete_report(self, report_id: int) -> bool:
         """Delete a report."""
@@ -109,9 +111,10 @@ class ReportService:
         report.share_token = secrets.token_urlsafe(32)
         report.is_public = True
 
+        await self.db.flush()
+        report_id_to_fetch = report.id
         await self.db.commit()
-        await self.db.refresh(report)
-        return report
+        return await self.get_report(report_id_to_fetch)
 
     async def revoke_share(self, report_id: int) -> Optional[Report]:
         """Revoke sharing for a report."""
@@ -122,9 +125,10 @@ class ReportService:
         report.share_token = None
         report.is_public = False
 
+        await self.db.flush()
+        report_id_to_fetch = report.id
         await self.db.commit()
-        await self.db.refresh(report)
-        return report
+        return await self.get_report(report_id_to_fetch)
 
     async def duplicate_report(self, report_id: int, new_name: Optional[str] = None) -> Optional[Report]:
         """Duplicate a report."""
@@ -143,6 +147,7 @@ class ReportService:
         )
 
         self.db.add(duplicate)
+        await self.db.flush()
+        duplicate_id = duplicate.id
         await self.db.commit()
-        await self.db.refresh(duplicate)
-        return duplicate
+        return await self.get_report(duplicate_id)

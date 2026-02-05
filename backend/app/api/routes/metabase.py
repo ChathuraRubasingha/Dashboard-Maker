@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from typing import Dict, Any, List, Optional
 
-from app.core.security import verify_api_key
+from app.core.security import verify_api_key, get_current_user
+from app.schemas.auth import UserContext
 from app.services.metabase import MetabaseService
 from app.schemas.metabase import (
     MetabaseDatabase,
@@ -79,11 +80,19 @@ async def get_database(
 async def get_database_metadata(
     database_id: int,
     _api_key: str = Depends(verify_api_key),
+    user: UserContext = Depends(get_current_user),
 ):
-    """Get database metadata including tables and fields."""
+    """Get database metadata including tables and fields.
+
+    MULTI-TENANT: Filters tables to only show the user's organization schema.
+    Schema convention: org_{organization_id}
+    """
     service = get_metabase_service()
     try:
-        metadata = await service.get_database_metadata(database_id)
+        # Get user's allowed schema (org_{org_id})
+        allowed_schema = user.metabase_schema_name
+
+        metadata = await service.get_database_metadata(database_id, schema_filter=allowed_schema)
         return metadata
     except Exception as e:
         raise HTTPException(
@@ -99,16 +108,27 @@ async def get_database_tables_paginated(
     offset: int = 0,
     limit: int = 50,
     _api_key: str = Depends(verify_api_key),
+    user: UserContext = Depends(get_current_user),
 ):
     """Get database tables with pagination and search.
 
     Optimized for large databases with 1000+ tables.
     Returns tables without fields - use /tables/{table_id}/fields to get fields.
+
+    MULTI-TENANT: Filters tables to only show the user's organization schema.
+    Schema convention: org_{organization_id}
     """
     service = get_metabase_service()
     try:
+        # Get user's allowed schema (org_{org_id})
+        allowed_schema = user.metabase_schema_name
+
         result = await service.get_database_tables_paginated(
-            database_id, search=search, offset=offset, limit=limit
+            database_id,
+            search=search,
+            offset=offset,
+            limit=limit,
+            schema_filter=allowed_schema
         )
         return result
     except Exception as e:

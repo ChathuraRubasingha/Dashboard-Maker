@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
 import io
 
-from app.core.database import get_db
+from app.core.database import get_tenant_db
 from app.core.security import verify_api_key
 from app.services.excel_report import ExcelReportService
 from app.schemas.excel_report import (
@@ -27,7 +27,7 @@ router = APIRouter()
 async def list_excel_reports(
     include_archived: bool = False,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Get all Excel template reports."""
     service = ExcelReportService(db)
@@ -55,7 +55,7 @@ async def list_excel_reports(
 async def get_excel_report(
     report_id: int,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Get a single Excel template report by ID."""
     service = ExcelReportService(db)
@@ -71,7 +71,7 @@ async def get_excel_report(
 @router.get("/shared/{share_token}", response_model=ExcelTemplateReportResponse)
 async def get_shared_excel_report(
     share_token: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Get a shared Excel template report by token (no authentication required)."""
     service = ExcelReportService(db)
@@ -88,7 +88,7 @@ async def get_shared_excel_report(
 async def create_excel_report(
     data: ExcelTemplateReportCreate,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Create a new Excel template report."""
     service = ExcelReportService(db)
@@ -101,7 +101,7 @@ async def update_excel_report(
     report_id: int,
     data: ExcelTemplateReportUpdate,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Update an Excel template report."""
     service = ExcelReportService(db)
@@ -118,7 +118,7 @@ async def update_excel_report(
 async def delete_excel_report(
     report_id: int,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Delete an Excel template report."""
     service = ExcelReportService(db)
@@ -138,7 +138,7 @@ async def upload_template(
     report_id: int,
     file: UploadFile = File(...),
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """
     Upload an Excel template file.
@@ -197,7 +197,7 @@ async def update_mappings(
     report_id: int,
     data: PlaceholderMappingRequest,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Update placeholder to data source mappings."""
     service = ExcelReportService(db)
@@ -217,7 +217,7 @@ async def update_mappings(
 async def generate_excel(
     report_id: int,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """
     Generate an Excel file from the template with filled data.
@@ -294,7 +294,7 @@ async def generate_excel(
 async def preview_excel(
     report_id: int,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """
     Preview the Excel template with sample data.
@@ -327,7 +327,7 @@ async def preview_excel(
 async def share_excel_report(
     report_id: int,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Generate a share link for an Excel template report."""
     service = ExcelReportService(db)
@@ -349,7 +349,7 @@ async def share_excel_report(
 async def revoke_excel_share(
     report_id: int,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Revoke sharing for an Excel template report."""
     service = ExcelReportService(db)
@@ -369,7 +369,7 @@ async def duplicate_excel_report(
     report_id: int,
     name: str = None,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Duplicate an Excel template report."""
     service = ExcelReportService(db)

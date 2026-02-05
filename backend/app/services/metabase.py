@@ -86,9 +86,30 @@ class MetabaseService:
         """Get single database details."""
         return await self._request("GET", f"/api/database/{database_id}")
 
-    async def get_database_metadata(self, database_id: int) -> Dict[str, Any]:
-        """Get database metadata including tables and fields."""
-        return await self._request("GET", f"/api/database/{database_id}/metadata")
+    async def get_database_metadata(
+        self,
+        database_id: int,
+        schema_filter: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Get database metadata including tables and fields.
+
+        Args:
+            database_id: Database ID
+            schema_filter: Optional schema name to filter tables by (for multi-tenant isolation)
+
+        Returns:
+            Database metadata with optionally filtered tables
+        """
+        metadata = await self._request("GET", f"/api/database/{database_id}/metadata")
+
+        # Apply schema filter if provided (multi-tenant isolation)
+        if schema_filter and "tables" in metadata:
+            metadata["tables"] = [
+                t for t in metadata["tables"]
+                if t.get("schema", "").lower() == schema_filter.lower()
+            ]
+
+        return metadata
 
     async def get_database_tables_paginated(
         self,
@@ -96,6 +117,7 @@ class MetabaseService:
         search: str = "",
         offset: int = 0,
         limit: int = 50,
+        schema_filter: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Get database tables with pagination and search for large databases.
 
@@ -107,6 +129,7 @@ class MetabaseService:
             search: Optional search query to filter tables by name
             offset: Pagination offset
             limit: Number of tables to return (max 100)
+            schema_filter: Optional schema name to filter tables by (for multi-tenant isolation)
 
         Returns:
             Dict with tables list, total count, and pagination info
@@ -114,6 +137,13 @@ class MetabaseService:
         # Get full metadata (cached by Metabase)
         metadata = await self._request("GET", f"/api/database/{database_id}/metadata")
         all_tables = metadata.get("tables", [])
+
+        # Apply schema filter first (multi-tenant isolation)
+        if schema_filter:
+            all_tables = [
+                t for t in all_tables
+                if t.get("schema", "").lower() == schema_filter.lower()
+            ]
 
         # Filter by search query
         if search:

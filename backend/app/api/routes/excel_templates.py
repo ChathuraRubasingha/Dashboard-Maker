@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Dict, Any
 from io import BytesIO
 
-from app.core.database import get_db
+from app.core.database import get_tenant_db
 from app.core.security import verify_api_key
 from app.services.excel_template_service import ExcelTemplateService, ExcelReportService
 from app.services.visualization import VisualizationService
@@ -29,7 +29,7 @@ router = APIRouter()
 @router.get("/templates", response_model=List[ExcelTemplateListResponse])
 async def list_templates(
     include_archived: bool = Query(False),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """List all Excel templates."""
@@ -41,7 +41,7 @@ async def list_templates(
 @router.post("/templates", response_model=ExcelTemplateResponse)
 async def create_template(
     data: ExcelTemplateCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Create a new Excel template."""
@@ -53,7 +53,7 @@ async def create_template(
 @router.get("/templates/{template_id}", response_model=ExcelTemplateResponse)
 async def get_template(
     template_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Get a single Excel template by ID."""
@@ -68,7 +68,7 @@ async def get_template(
 async def update_template(
     template_id: int,
     data: ExcelTemplateUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Update an Excel template."""
@@ -82,7 +82,7 @@ async def update_template(
 @router.delete("/templates/{template_id}")
 async def delete_template(
     template_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Delete an Excel template."""
@@ -97,7 +97,7 @@ async def delete_template(
 async def upload_template_file(
     template_id: int,
     file: UploadFile = File(...),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Upload an Excel file for a template."""
@@ -131,7 +131,7 @@ async def upload_template_file(
 @router.get("/reports", response_model=List[ExcelReportListResponse])
 async def list_reports(
     include_archived: bool = Query(False),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """List all Excel reports."""
@@ -165,7 +165,7 @@ async def list_reports(
 @router.post("/reports", response_model=ExcelReportResponse)
 async def create_report(
     data: ExcelReportCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Create a new Excel report from template."""
@@ -197,7 +197,7 @@ async def create_report(
 @router.get("/reports/{report_id}", response_model=ExcelReportResponse)
 async def get_report(
     report_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Get a single Excel report by ID."""
@@ -234,7 +234,7 @@ async def get_report(
 async def update_report(
     report_id: int,
     data: ExcelReportUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Update an Excel report."""
@@ -270,7 +270,7 @@ async def update_report(
 @router.delete("/reports/{report_id}")
 async def delete_report(
     report_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Delete an Excel report."""
@@ -284,7 +284,7 @@ async def delete_report(
 @router.post("/reports/{report_id}/share", response_model=ExcelReportShareResponse)
 async def share_report(
     report_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Generate or regenerate a share link for a report."""
@@ -303,7 +303,7 @@ async def share_report(
 @router.delete("/reports/{report_id}/share")
 async def revoke_report_share(
     report_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Revoke sharing for a report."""
@@ -317,7 +317,7 @@ async def revoke_report_share(
 @router.post("/reports/{report_id}/download")
 async def download_report(
     report_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Download Excel report with data filled in.
@@ -378,7 +378,7 @@ async def download_report(
 @router.get("/reports/shared/{share_token}", response_model=ExcelReportResponse)
 async def get_shared_report(
     share_token: str,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_tenant_db)
 ):
     """Get a public shared report by share token."""
     service = ExcelReportService(db)

@@ -133,9 +133,10 @@ class DashboardService:
             responsive_layouts=data.responsive_layouts,
         )
         self.db.add(card)
+        await self.db.flush()
+        card_id = card.id
         await self.db.commit()
-        await self.db.refresh(card)
-        return card
+        return await self.get_card(card_id)
 
     async def update_card(self, card_id: int, data: DashboardCardUpdate) -> Optional[DashboardCard]:
         """Update a card."""
@@ -153,9 +154,10 @@ class DashboardService:
         for field, value in update_data.items():
             setattr(card, field, value)
 
+        await self.db.flush()
+        card_id_to_fetch = card.id
         await self.db.commit()
-        await self.db.refresh(card)
-        return card
+        return await self.get_card(card_id_to_fetch)
 
     async def update_cards_bulk(self, dashboard_id: int, cards_data: List[Dict[str, Any]]) -> List[DashboardCard]:
         """Update multiple cards at once (for layout changes)."""
@@ -173,13 +175,18 @@ class DashboardService:
                         setattr(card, field, value)
                 updated_cards.append(card)
 
+        await self.db.flush()
+        card_ids = [card.id for card in updated_cards]
         await self.db.commit()
 
-        # Refresh cards to get updated values and avoid expired state
-        for card in updated_cards:
-            await self.db.refresh(card)
+        # Re-fetch cards after commit to avoid session state issues
+        refreshed_cards = []
+        for card_id in card_ids:
+            card = await self.get_card(card_id)
+            if card:
+                refreshed_cards.append(card)
 
-        return updated_cards
+        return refreshed_cards
 
     async def delete_card(self, card_id: int) -> bool:
         """Delete a card."""
@@ -215,9 +222,10 @@ class DashboardService:
             date_range_type=data.date_range_type,
         )
         self.db.add(filter_obj)
+        await self.db.flush()
+        filter_id = filter_obj.id
         await self.db.commit()
-        await self.db.refresh(filter_obj)
-        return filter_obj
+        return await self.get_filter(filter_id)
 
     async def update_filter(self, filter_id: int, data: DashboardFilterUpdate) -> Optional[DashboardFilter]:
         """Update a filter."""
@@ -229,9 +237,10 @@ class DashboardService:
         for field, value in update_data.items():
             setattr(filter_obj, field, value)
 
+        await self.db.flush()
+        filter_id_to_fetch = filter_obj.id
         await self.db.commit()
-        await self.db.refresh(filter_obj)
-        return filter_obj
+        return await self.get_filter(filter_id_to_fetch)
 
     async def delete_filter(self, filter_id: int) -> bool:
         """Delete a filter."""

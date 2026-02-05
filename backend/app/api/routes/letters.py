@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
 from io import BytesIO
 
-from app.core.database import get_db
+from app.core.database import get_tenant_db
 from app.core.security import verify_api_key
 from app.services.letter_service import LetterService
 from app.schemas.letter_template import (
@@ -30,7 +30,7 @@ router = APIRouter()
 @router.get("/templates", response_model=List[LetterTemplateListResponse])
 async def list_templates(
     include_archived: bool = Query(False),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """List all letter templates."""
@@ -42,7 +42,7 @@ async def list_templates(
 @router.post("/templates", response_model=LetterTemplateResponse)
 async def create_template(
     data: LetterTemplateCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Create a new letter template."""
@@ -60,7 +60,7 @@ async def create_template(
 @router.get("/templates/{template_id}", response_model=LetterTemplateResponse)
 async def get_template(
     template_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Get a single letter template by ID."""
@@ -75,7 +75,7 @@ async def get_template(
 async def update_template(
     template_id: int,
     data: LetterTemplateUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Update a letter template."""
@@ -97,7 +97,7 @@ async def update_template(
 @router.delete("/templates/{template_id}")
 async def delete_template(
     template_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Delete a letter template."""
@@ -112,7 +112,7 @@ async def delete_template(
 async def duplicate_template(
     template_id: int,
     name: str = Query(None, description="New name for duplicated template"),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Duplicate a letter template."""
@@ -128,7 +128,7 @@ async def duplicate_template(
 @router.get("/templates/{template_id}/columns", response_model=TableColumnsResponse)
 async def get_template_columns(
     template_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Get available columns for the template's data source table."""
@@ -143,7 +143,7 @@ async def get_template_columns(
 async def get_table_columns(
     database_id: int,
     table_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Get columns for a specific database table."""
@@ -159,7 +159,7 @@ async def get_table_columns(
 @router.get("/visualizations/{visualization_id}/columns", response_model=VisualizationColumnsResponse)
 async def get_visualization_columns(
     visualization_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Get columns from a visualization's query result."""
@@ -188,7 +188,7 @@ async def get_available_records(
     filter_column: str = None,
     filter_operator: str = None,
     filter_value: str = None,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Get available records from template's data source for selection dropdown."""
@@ -215,7 +215,7 @@ async def get_available_records(
 @router.post("/preview", response_model=LetterPreviewResponse)
 async def preview_letter(
     data: LetterPreviewRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Generate a preview of the letter with sample data."""
@@ -229,7 +229,7 @@ async def preview_letter(
 @router.post("/preview-pdf", response_model=LetterPdfPreviewResponse)
 async def preview_letter_pdf(
     data: LetterPdfPreviewRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Generate a PDF preview of the letter for a specific employee."""
@@ -250,7 +250,7 @@ async def preview_letter_pdf(
 @router.post("/generate", response_model=LetterGenerateResponse)
 async def generate_letters(
     data: LetterGenerateRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Generate letters (single or bulk)."""
@@ -268,7 +268,7 @@ async def generate_letters(
 @router.get("/generate/{job_id}/download")
 async def download_generated_letters(
     job_id: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Download generated letters (PDF or ZIP for bulk)."""
@@ -302,7 +302,7 @@ async def download_generated_letters(
 @router.get("/letterheads")
 async def list_letterheads(
     include_archived: bool = Query(False),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """List all letterheads (returns summaries without full image data)."""
@@ -314,7 +314,7 @@ async def list_letterheads(
 @router.get("/letterheads/{letterhead_id}")
 async def get_letterhead(
     letterhead_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Get a single letterhead with full image data."""
@@ -328,7 +328,7 @@ async def get_letterhead(
 @router.post("/letterheads")
 async def create_letterhead(
     data: dict,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Upload a new letterhead to the library."""
@@ -347,7 +347,7 @@ async def create_letterhead(
 async def update_letterhead(
     letterhead_id: int,
     data: dict,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Update a letterhead's name or description."""
@@ -366,7 +366,7 @@ async def update_letterhead(
 @router.delete("/letterheads/{letterhead_id}")
 async def delete_letterhead(
     letterhead_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Delete (archive) a letterhead."""
@@ -387,7 +387,7 @@ async def delete_letterhead(
 @router.get("/custom-placeholders")
 async def list_custom_placeholders(
     include_inactive: bool = Query(False),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """List all custom placeholders."""
@@ -399,7 +399,7 @@ async def list_custom_placeholders(
 @router.get("/custom-placeholders/{placeholder_id}")
 async def get_custom_placeholder(
     placeholder_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Get a single custom placeholder."""
@@ -413,7 +413,7 @@ async def get_custom_placeholder(
 @router.post("/custom-placeholders")
 async def create_custom_placeholder(
     data: dict,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Create a new custom placeholder."""
@@ -434,7 +434,7 @@ async def create_custom_placeholder(
 async def update_custom_placeholder(
     placeholder_id: int,
     data: dict,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Update a custom placeholder."""
@@ -455,7 +455,7 @@ async def update_custom_placeholder(
 @router.delete("/custom-placeholders/{placeholder_id}")
 async def delete_custom_placeholder(
     placeholder_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
     _: str = Depends(verify_api_key)
 ):
     """Delete (deactivate) a custom placeholder."""

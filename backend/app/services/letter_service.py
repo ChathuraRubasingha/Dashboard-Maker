@@ -254,10 +254,11 @@ class LetterService:
         )
 
         self.db.add(template)
+        await self.db.flush()
+        template_id = template.id
         await self.db.commit()
-        await self.db.refresh(template)
 
-        return await self.get_template(template.id)
+        return await self.get_template(template_id)
 
     async def update_template(self, template_id: int, data: LetterTemplateUpdate) -> Optional[LetterTemplateResponse]:
         """Update a letter template."""
@@ -324,10 +325,11 @@ class LetterService:
         for key, value in update_data.items():
             setattr(template, key, value)
 
+        await self.db.flush()
+        template_id = template.id
         await self.db.commit()
-        await self.db.refresh(template)
 
-        return await self.get_template(template.id)
+        return await self.get_template(template_id)
 
     async def delete_template(self, template_id: int) -> bool:
         """Delete a letter template."""
@@ -362,10 +364,11 @@ class LetterService:
         )
 
         self.db.add(new_template)
+        await self.db.flush()
+        new_template_id = new_template.id
         await self.db.commit()
-        await self.db.refresh(new_template)
 
-        return await self.get_template(new_template.id)
+        return await self.get_template(new_template_id)
 
     # ==================== Placeholder Detection ====================
 
@@ -2278,10 +2281,11 @@ class LetterService:
         )
 
         self.db.add(letterhead)
+        await self.db.flush()  # Get auto-generated ID without ending transaction
+        result = letterhead.to_dict()  # Convert while still in session
         await self.db.commit()
-        await self.db.refresh(letterhead)
 
-        return letterhead.to_dict()
+        return result
 
     async def update_letterhead(self, letterhead_id: int, data: dict) -> Optional[dict]:
         """Update a letterhead's name, description, or default status."""
@@ -2304,10 +2308,11 @@ class LetterService:
                 )
             letterhead.is_default = data["is_default"]
 
+        await self.db.flush()
+        result = letterhead.to_dict()
         await self.db.commit()
-        await self.db.refresh(letterhead)
 
-        return letterhead.to_dict()
+        return result
 
     async def delete_letterhead(self, letterhead_id: int) -> bool:
         """Archive a letterhead (soft delete)."""
@@ -2376,10 +2381,11 @@ class LetterService:
         )
 
         self.db.add(placeholder)
+        await self.db.flush()
+        result = placeholder.to_dict()
         await self.db.commit()
-        await self.db.refresh(placeholder)
 
-        return placeholder.to_dict()
+        return result
 
     async def update_custom_placeholder(self, placeholder_id: int, data: dict) -> Optional[dict]:
         """Update a custom placeholder."""
@@ -2418,10 +2424,11 @@ class LetterService:
         if "is_active" in data:
             placeholder.is_active = data["is_active"]
 
+        await self.db.flush()
+        result = placeholder.to_dict()
         await self.db.commit()
-        await self.db.refresh(placeholder)
 
-        return placeholder.to_dict()
+        return result
 
     async def delete_custom_placeholder(self, placeholder_id: int) -> bool:
         """Deactivate a custom placeholder (soft delete)."""

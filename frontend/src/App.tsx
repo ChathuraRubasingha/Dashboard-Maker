@@ -1,5 +1,6 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
 import Layout from './components/Layout'
+import AuthProvider from './components/AuthProvider'
 import DashboardList from './pages/DashboardList'
 import DashboardBuilder from './pages/DashboardBuilder'
 import VisualizationList from './pages/VisualizationList'
@@ -18,29 +19,31 @@ import { QueryBuilder } from './components/QueryBuilder'
 
 function App() {
   return (
-    <Routes>
-      <Route path="/" element={<Layout />}>
-        <Route index element={<Navigate to="/dashboards" replace />} />
-        <Route path="dashboards" element={<DashboardList />} />
-        <Route path="dashboards/:id" element={<DashboardBuilder />} />
-        <Route path="dashboards/new" element={<DashboardBuilder />} />
-        <Route path="visualizations" element={<VisualizationList />} />
-        <Route path="visualizations/new" element={<VisualizationDesigner />} />
-        <Route path="visualizations/:id" element={<VisualizationViewer />} />
-        <Route path="visualizations/:id/edit" element={<VisualizationEditor />} />
-        <Route path="reports" element={<ReportList />} />
-        <Route path="reports/new" element={<ReportDesigner />} />
-        <Route path="reports/:id" element={<ReportDesigner />} />
-        <Route path="excel-templates" element={<ExcelTemplates />} />
-        <Route path="excel-reports/new" element={<ExcelReportEditor />} />
-        <Route path="excel-reports/:reportId" element={<ExcelReportEditor />} />
-        <Route path="letters" element={<LetterTemplates />} />
-        <Route path="letters/:id" element={<LetterBuilder />} />
-        <Route path="letters/:id/generate" element={<LetterGenerate />} />
-        <Route path="query-builder" element={<QueryBuilder />} />
-        <Route path="databases" element={<DatabaseManager />} />
-      </Route>
-    </Routes>
+    <AuthProvider>
+      <Routes>
+        <Route path="/" element={<Layout />}>
+          <Route index element={<Navigate to="/dashboards" replace />} />
+          <Route path="dashboards" element={<DashboardList />} />
+          <Route path="dashboards/:id" element={<DashboardBuilder />} />
+          <Route path="dashboards/new" element={<DashboardBuilder />} />
+          <Route path="visualizations" element={<VisualizationList />} />
+          <Route path="visualizations/new" element={<VisualizationDesigner />} />
+          <Route path="visualizations/:id" element={<VisualizationViewer />} />
+          <Route path="visualizations/:id/edit" element={<VisualizationEditor />} />
+          <Route path="reports" element={<ReportList />} />
+          <Route path="reports/new" element={<ReportDesigner />} />
+          <Route path="reports/:id" element={<ReportDesigner />} />
+          <Route path="excel-templates" element={<ExcelTemplates />} />
+          <Route path="excel-reports/new" element={<ExcelReportEditor />} />
+          <Route path="excel-reports/:reportId" element={<ExcelReportEditor />} />
+          <Route path="letters" element={<LetterTemplates />} />
+          <Route path="letters/:id" element={<LetterBuilder />} />
+          <Route path="letters/:id/generate" element={<LetterGenerate />} />
+          <Route path="query-builder" element={<QueryBuilder />} />
+          <Route path="databases" element={<DatabaseManager />} />
+        </Route>
+      </Routes>
+    </AuthProvider>
   )
 }
 

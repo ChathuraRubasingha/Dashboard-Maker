@@ -300,9 +300,10 @@ class ExcelTemplateService:
             structure={},
         )
         self.db.add(template)
+        await self.db.flush()
+        template_id = template.id
         await self.db.commit()
-        await self.db.refresh(template)
-        return template
+        return await self.get_template(template_id)
 
     async def upload_template_file(
         self,
@@ -340,9 +341,10 @@ class ExcelTemplateService:
         template.file_name = file.filename
         template.structure = structure
 
+        await self.db.flush()
+        template_id_to_fetch = template.id
         await self.db.commit()
-        await self.db.refresh(template)
-        return template
+        return await self.get_template(template_id_to_fetch)
 
     async def update_template(
         self,
@@ -358,9 +360,10 @@ class ExcelTemplateService:
         for field, value in update_data.items():
             setattr(template, field, value)
 
+        await self.db.flush()
+        template_id_to_fetch = template.id
         await self.db.commit()
-        await self.db.refresh(template)
-        return template
+        return await self.get_template(template_id_to_fetch)
 
     async def delete_template(self, template_id: int) -> bool:
         """Delete a template."""
@@ -429,9 +432,10 @@ class ExcelReportService:
             data_sources=data_sources_list,
         )
         self.db.add(report)
+        await self.db.flush()
+        report_id = report.id
         await self.db.commit()
-        await self.db.refresh(report)
-        return report
+        return await self.get_report(report_id)
 
     async def update_report(
         self,
@@ -455,9 +459,10 @@ class ExcelReportService:
         for field, value in update_data.items():
             setattr(report, field, value)
 
+        await self.db.flush()
+        report_id_to_fetch = report.id
         await self.db.commit()
-        await self.db.refresh(report)
-        return report
+        return await self.get_report(report_id_to_fetch)
 
     async def delete_report(self, report_id: int) -> bool:
         """Delete a report."""
@@ -478,9 +483,10 @@ class ExcelReportService:
         report.share_token = secrets.token_urlsafe(32)
         report.is_public = True
 
+        await self.db.flush()
+        report_id_to_fetch = report.id
         await self.db.commit()
-        await self.db.refresh(report)
-        return report
+        return await self.get_report(report_id_to_fetch)
 
     async def revoke_share(self, report_id: int) -> Optional[ExcelTemplateReport]:
         """Revoke sharing for a report."""
@@ -491,9 +497,10 @@ class ExcelReportService:
         report.share_token = None
         report.is_public = False
 
+        await self.db.flush()
+        report_id_to_fetch = report.id
         await self.db.commit()
-        await self.db.refresh(report)
-        return report
+        return await self.get_report(report_id_to_fetch)
 
     async def generate_excel(
         self,

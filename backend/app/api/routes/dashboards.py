@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
 
-from app.core.database import get_db
+from app.core.database import get_tenant_db
 from app.core.security import verify_api_key
 from app.services.dashboard import DashboardService
 from app.schemas.dashboard import (
@@ -28,7 +28,7 @@ router = APIRouter()
 async def list_dashboards(
     include_archived: bool = False,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Get all dashboards."""
     service = DashboardService(db)
@@ -40,7 +40,7 @@ async def list_dashboards(
 async def get_dashboard(
     dashboard_id: int,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Get a single dashboard by ID."""
     service = DashboardService(db)
@@ -56,7 +56,7 @@ async def get_dashboard(
 @router.get("/public/{public_uuid}", response_model=DashboardResponse)
 async def get_public_dashboard(
     public_uuid: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Get a public dashboard by UUID (no authentication required)."""
     service = DashboardService(db)
@@ -73,7 +73,7 @@ async def get_public_dashboard(
 async def create_dashboard(
     data: DashboardCreate,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Create a new dashboard."""
     service = DashboardService(db)
@@ -86,7 +86,7 @@ async def update_dashboard(
     dashboard_id: int,
     data: DashboardUpdate,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Update a dashboard."""
     service = DashboardService(db)
@@ -103,7 +103,7 @@ async def update_dashboard(
 async def delete_dashboard(
     dashboard_id: int,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Delete a dashboard."""
     service = DashboardService(db)
@@ -123,7 +123,7 @@ async def add_card(
     dashboard_id: int,
     data: DashboardCardCreate,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Add a card to a dashboard."""
     service = DashboardService(db)
@@ -146,7 +146,7 @@ async def update_card(
     card_id: int,
     data: DashboardCardUpdate,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Update a card on a dashboard."""
     service = DashboardService(db)
@@ -173,7 +173,7 @@ async def update_cards_bulk(
     dashboard_id: int,
     data: BulkCardUpdate,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Update multiple cards at once (for layout changes)."""
     service = DashboardService(db)
@@ -195,7 +195,7 @@ async def delete_card(
     dashboard_id: int,
     card_id: int,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Remove a card from a dashboard."""
     service = DashboardService(db)
@@ -224,7 +224,7 @@ async def add_filter(
     dashboard_id: int,
     data: DashboardFilterCreate,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Add a filter to a dashboard."""
     service = DashboardService(db)
@@ -247,7 +247,7 @@ async def update_filter(
     filter_id: int,
     data: DashboardFilterUpdate,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Update a filter on a dashboard."""
     service = DashboardService(db)
@@ -274,7 +274,7 @@ async def delete_filter(
     dashboard_id: int,
     filter_id: int,
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Remove a filter from a dashboard."""
     service = DashboardService(db)
@@ -300,7 +300,7 @@ async def reorder_filters(
     dashboard_id: int,
     filter_ids: List[int],
     _api_key: str = Depends(verify_api_key),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_tenant_db),
 ):
     """Reorder filters on a dashboard."""
     service = DashboardService(db)
