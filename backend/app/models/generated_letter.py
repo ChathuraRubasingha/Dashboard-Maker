@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, JSON, LargeBinary, ForeignKey, Text
+from sqlalchemy import Column, Integer, String, DateTime, JSON, LargeBinary
 from sqlalchemy.sql import func
 
 from app.core.database import Base
@@ -14,13 +14,16 @@ class GeneratedLetter(Base):
     Status flow:
     - not_issued: Letter generated and saved, but not yet issued to employee
     - issued: Letter has been issued (final, cannot edit)
+
+    Note: No foreign key to letter_templates due to multi-tenant schema isolation.
+    The template_id is stored for reference but not enforced by database constraint.
     """
     __tablename__ = "generated_letters"
 
     id = Column(Integer, primary_key=True, index=True)
 
-    # Template reference
-    template_id = Column(Integer, ForeignKey("letter_templates.id", ondelete="SET NULL"), nullable=True)
+    # Template reference (no FK due to multi-tenant schema isolation)
+    template_id = Column(Integer, nullable=True)  # References letter_templates.id
     template_name = Column(String(255), nullable=False)  # Snapshot of template name
 
     # Employee information (from data source at generation time)

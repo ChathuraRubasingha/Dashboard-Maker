@@ -135,6 +135,7 @@ export default function LetterTemplates() {
     { label: 'Total Templates', value: templates.length, icon: <FileText className="w-5 h-5" />, color: 'blue' },
     { label: 'With Data Source', value: templates.filter(t => t.table_name).length, icon: <Database className="w-5 h-5" />, color: 'blue' },
     { label: 'Total Placeholders', value: templates.reduce((sum, t) => sum + t.placeholder_count, 0), icon: <Sparkles className="w-5 h-5" />, color: 'teal' },
+    { label: 'Generated Letters', value: '→', icon: <Send className="w-5 h-5" />, color: 'emerald', onClick: () => navigate('/letters/generated') },
   ]
 
   // Render content

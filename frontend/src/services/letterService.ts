@@ -180,6 +180,78 @@ export const letterService = {
   async deleteCustomPlaceholder(id: number): Promise<void> {
     await api.delete(`/letters/custom-placeholders/${id}`)
   },
+
+  // ============ Generated Letters ============
+
+  async listGeneratedLetters(params: {
+    status?: string
+    template_id?: number
+    employee_id?: string
+    search?: string
+    limit?: number
+    offset?: number
+  }): Promise<{ items: GeneratedLetter[]; total: number; limit: number; offset: number }> {
+    const response = await api.get<{ items: GeneratedLetter[]; total: number; limit: number; offset: number }>(
+      '/letters/generated',
+      { params }
+    )
+    return response.data
+  },
+
+  async getGeneratedLetterCounts(): Promise<{ not_issued: number; issued: number; total: number }> {
+    const response = await api.get<{ not_issued: number; issued: number; total: number }>(
+      '/letters/generated/counts'
+    )
+    return response.data
+  },
+
+  async getGeneratedLetter(id: number): Promise<GeneratedLetter> {
+    const response = await api.get<GeneratedLetter>(`/letters/generated/${id}`)
+    return response.data
+  },
+
+  async downloadGeneratedLetterPdf(id: number): Promise<Blob> {
+    const response = await api.get(`/letters/generated/${id}/pdf`, {
+      responseType: 'blob',
+    })
+    return response.data
+  },
+
+  async saveGeneratedLetters(data: {
+    letters: Array<{
+      template_id: number
+      template_name: string
+      employee_id: string
+      employee_name: string
+      field_values: Record<string, any>
+      pdf_data: string  // base64
+      pdf_filename: string
+    }>
+    status: 'not_issued' | 'issued'
+  }): Promise<{ success: boolean; letters: GeneratedLetter[]; count: number }> {
+    const response = await api.post<{ success: boolean; letters: GeneratedLetter[]; count: number }>(
+      '/letters/generated',
+      data
+    )
+    return response.data
+  },
+
+  async issueLetter(id: number): Promise<GeneratedLetter> {
+    const response = await api.patch<GeneratedLetter>(`/letters/generated/${id}/issue`)
+    return response.data
+  },
+
+  async issueLettersBatch(letterIds: number[]): Promise<{ success: boolean; letters: GeneratedLetter[]; count: number }> {
+    const response = await api.post<{ success: boolean; letters: GeneratedLetter[]; count: number }>(
+      '/letters/generated/issue-batch',
+      { letter_ids: letterIds }
+    )
+    return response.data
+  },
+
+  async deleteGeneratedLetter(id: number): Promise<void> {
+    await api.delete(`/letters/generated/${id}`)
+  },
 }
 
 // ============ Letterhead Types ============
@@ -246,4 +318,20 @@ export interface CustomPlaceholderUpdate {
   input_type?: 'text' | 'date' | 'textarea'
   default_value?: string
   is_active?: boolean
+}
+
+// ============ Generated Letter Types ============
+
+export interface GeneratedLetter {
+  id: number
+  template_id: number | null
+  template_name: string
+  employee_id: string
+  employee_name: string
+  field_values: Record<string, any>
+  pdf_filename: string | null
+  status: 'not_issued' | 'issued'
+  generated_at: string
+  issued_at: string | null
+  created_at: string
 }

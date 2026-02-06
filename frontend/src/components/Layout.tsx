@@ -9,6 +9,7 @@ import {
   PlusSquare,
   FileText,
   ChevronRight,
+  ChevronDown,
   Search,
   Bell,
   HelpCircle,
@@ -17,11 +18,22 @@ import {
   Sparkles,
   Home,
   Mail,
+  FileSignature,
+  Send,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import clsx from 'clsx'
 
-const navigation = [
+interface NavItem {
+  name: string
+  href: string
+  icon: any
+  description: string
+  color: string
+  children?: { name: string; href: string; icon: any }[]
+}
+
+const navigation: NavItem[] = [
   {
     name: 'Dashboards',
     href: '/dashboards',
@@ -41,7 +53,11 @@ const navigation = [
     href: '/letters',
     icon: Mail,
     description: 'Letter templates',
-    color: 'blue'
+    color: 'blue',
+    children: [
+      { name: 'Templates', href: '/letters', icon: FileSignature },
+      { name: 'Generated', href: '/letters/generated', icon: Send },
+    ]
   },
   {
     name: 'Visualizations',
@@ -113,6 +129,14 @@ export default function Layout() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [userMenuOpen, setUserMenuOpen] = useState(false)
+  const [expandedMenus, setExpandedMenus] = useState<string[]>(['Letters']) // Auto-expand Letters
+
+  // Toggle submenu expansion
+  const toggleSubmenu = (name: string) => {
+    setExpandedMenus(prev =>
+      prev.includes(name) ? prev.filter(n => n !== name) : [...prev, name]
+    )
+  }
 
   // Close sidebar on route change (mobile)
   useEffect(() => {
@@ -223,51 +247,117 @@ export default function Layout() {
           <div className="space-y-1">
             {navigation.map((item) => {
               const isActive = location.pathname.startsWith(item.href)
+              const hasChildren = item.children && item.children.length > 0
+              const isExpanded = expandedMenus.includes(item.name)
               const colors = colorClasses[item.color as keyof typeof colorClasses]
 
               return (
-                <Link
-                  key={item.name}
-                  to={item.href}
-                  className={clsx(
-                    'group flex items-center gap-3 rounded-xl transition-all duration-200',
-                    sidebarCollapsed ? 'p-3 justify-center' : 'px-3 py-2.5',
-                    isActive
-                      ? `${colors.bgLight} ${colors.text}`
-                      : 'text-gray-600 hover:bg-gray-50'
-                  )}
-                  title={sidebarCollapsed ? item.name : undefined}
-                >
-                  <div className={clsx(
-                    'flex items-center justify-center rounded-lg transition-all',
-                    sidebarCollapsed ? 'w-10 h-10' : 'w-9 h-9',
-                    isActive
-                      ? `${colors.bg} text-white shadow-lg`
-                      : 'bg-gray-100 text-gray-500 group-hover:bg-gray-200'
-                  )}>
-                    <item.icon className={clsx(
-                      sidebarCollapsed ? 'w-5 h-5' : 'w-4 h-4'
-                    )} />
-                  </div>
-
-                  {!sidebarCollapsed && (
-                    <div className="flex-1 min-w-0">
+                <div key={item.name}>
+                  {/* Main nav item */}
+                  {hasChildren && !sidebarCollapsed ? (
+                    <button
+                      onClick={() => toggleSubmenu(item.name)}
+                      className={clsx(
+                        'w-full group flex items-center gap-3 rounded-xl transition-all duration-200',
+                        'px-3 py-2.5',
+                        isActive
+                          ? `${colors.bgLight} ${colors.text}`
+                          : 'text-gray-600 hover:bg-gray-50'
+                      )}
+                    >
                       <div className={clsx(
-                        'text-sm font-medium truncate',
-                        isActive ? colors.text : 'text-gray-700'
+                        'flex items-center justify-center rounded-lg transition-all w-9 h-9',
+                        isActive
+                          ? `${colors.bg} text-white shadow-lg`
+                          : 'bg-gray-100 text-gray-500 group-hover:bg-gray-200'
                       )}>
-                        {item.name}
+                        <item.icon className="w-4 h-4" />
                       </div>
-                      <div className="text-[11px] text-gray-400 truncate">
-                        {item.description}
+                      <div className="flex-1 min-w-0 text-left">
+                        <div className={clsx(
+                          'text-sm font-medium truncate',
+                          isActive ? colors.text : 'text-gray-700'
+                        )}>
+                          {item.name}
+                        </div>
+                        <div className="text-[11px] text-gray-400 truncate">
+                          {item.description}
+                        </div>
                       </div>
+                      <ChevronDown className={clsx(
+                        'w-4 h-4 transition-transform',
+                        isExpanded ? 'rotate-180' : '',
+                        isActive ? colors.text : 'text-gray-400'
+                      )} />
+                    </button>
+                  ) : (
+                    <Link
+                      to={item.href}
+                      className={clsx(
+                        'group flex items-center gap-3 rounded-xl transition-all duration-200',
+                        sidebarCollapsed ? 'p-3 justify-center' : 'px-3 py-2.5',
+                        isActive
+                          ? `${colors.bgLight} ${colors.text}`
+                          : 'text-gray-600 hover:bg-gray-50'
+                      )}
+                      title={sidebarCollapsed ? item.name : undefined}
+                    >
+                      <div className={clsx(
+                        'flex items-center justify-center rounded-lg transition-all',
+                        sidebarCollapsed ? 'w-10 h-10' : 'w-9 h-9',
+                        isActive
+                          ? `${colors.bg} text-white shadow-lg`
+                          : 'bg-gray-100 text-gray-500 group-hover:bg-gray-200'
+                      )}>
+                        <item.icon className={clsx(
+                          sidebarCollapsed ? 'w-5 h-5' : 'w-4 h-4'
+                        )} />
+                      </div>
+
+                      {!sidebarCollapsed && (
+                        <div className="flex-1 min-w-0">
+                          <div className={clsx(
+                            'text-sm font-medium truncate',
+                            isActive ? colors.text : 'text-gray-700'
+                          )}>
+                            {item.name}
+                          </div>
+                          <div className="text-[11px] text-gray-400 truncate">
+                            {item.description}
+                          </div>
+                        </div>
+                      )}
+
+                      {!sidebarCollapsed && isActive && !hasChildren && (
+                        <ChevronRight className={clsx('w-4 h-4', colors.text)} />
+                      )}
+                    </Link>
+                  )}
+
+                  {/* Sub-items */}
+                  {hasChildren && isExpanded && !sidebarCollapsed && (
+                    <div className="ml-12 mt-1 space-y-1">
+                      {item.children!.map((child) => {
+                        const isChildActive = location.pathname === child.href
+                        return (
+                          <Link
+                            key={child.href}
+                            to={child.href}
+                            className={clsx(
+                              'flex items-center gap-2 px-3 py-2 rounded-lg text-sm transition-colors',
+                              isChildActive
+                                ? `${colors.bgLight} ${colors.text} font-medium`
+                                : 'text-gray-600 hover:bg-gray-50'
+                            )}
+                          >
+                            <child.icon className="w-4 h-4" />
+                            {child.name}
+                          </Link>
+                        )
+                      })}
                     </div>
                   )}
-
-                  {!sidebarCollapsed && isActive && (
-                    <ChevronRight className={clsx('w-4 h-4', colors.text)} />
-                  )}
-                </Link>
+                </div>
               )
             })}
           </div>

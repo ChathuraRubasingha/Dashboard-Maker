@@ -38,10 +38,11 @@ def upgrade() -> None:
     op.create_index('ix_letter_data_sources_id', 'letter_data_sources', ['id'])
 
     # Create generated_letters table
+    # Note: No foreign key to letter_templates due to multi-tenant schema isolation
     op.create_table(
         'generated_letters',
         sa.Column('id', sa.Integer(), nullable=False),
-        sa.Column('template_id', sa.Integer(), nullable=True),
+        sa.Column('template_id', sa.Integer(), nullable=True),  # References letter_templates.id (no FK due to multi-tenant)
         sa.Column('template_name', sa.String(255), nullable=False),
         sa.Column('employee_id', sa.String(100), nullable=False),
         sa.Column('employee_name', sa.String(255), nullable=False),
@@ -52,8 +53,7 @@ def upgrade() -> None:
         sa.Column('generated_at', sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=True),
         sa.Column('issued_at', sa.DateTime(timezone=True), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['template_id'], ['letter_templates.id'], ondelete='SET NULL')
+        sa.PrimaryKeyConstraint('id')
     )
     op.create_index('ix_generated_letters_id', 'generated_letters', ['id'])
     op.create_index('ix_generated_letters_employee_id', 'generated_letters', ['employee_id'])

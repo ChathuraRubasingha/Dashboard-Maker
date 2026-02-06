@@ -14,6 +14,7 @@ import ExcelReportEditor from './pages/ExcelReportEditor'
 import LetterTemplates from './pages/LetterTemplates'
 import LetterBuilder from './pages/LetterBuilder'
 import LetterGenerate from './pages/LetterGenerate'
+import GeneratedLetters from './pages/GeneratedLetters'
 import DatabaseManager from './pages/DatabaseManager'
 import { QueryBuilder } from './components/QueryBuilder'
 
@@ -37,6 +38,7 @@ function App() {
           <Route path="excel-reports/new" element={<ExcelReportEditor />} />
           <Route path="excel-reports/:reportId" element={<ExcelReportEditor />} />
           <Route path="letters" element={<LetterTemplates />} />
+          <Route path="letters/generated" element={<GeneratedLetters />} />
           <Route path="letters/:id" element={<LetterBuilder />} />
           <Route path="letters/:id/generate" element={<LetterGenerate />} />
           <Route path="query-builder" element={<QueryBuilder />} />

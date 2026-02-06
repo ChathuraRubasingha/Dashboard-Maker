@@ -29,6 +29,7 @@ import {
   CopyPlus,
   Eraser,
   ChevronLeft,
+  Send,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { letterService } from '../services/letterService'
@@ -400,9 +401,9 @@ export default function LetterGenerate() {
     }))
   }
 
-  // Generate mutation
+  // Generate mutation - supports saving to database
   const generateMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: (params?: { save_to_db?: boolean; status?: 'not_issued' | 'issued' }) => {
       // Use grid values if we have them (new flow), otherwise fall back to legacy format
       const fieldValues = employeeRows.length > 0 ? getFieldValuesForGeneration() : perEmployeeValues.filter((pev) => pev.values.some((v) => v.value))
 
@@ -414,6 +415,8 @@ export default function LetterGenerate() {
         id_column: idColumn,
         global_values: globalValues.filter((v) => v.value),
         per_employee_values: fieldValues,
+        save_to_db: params?.save_to_db ?? true,  // Default to saving
+        status: params?.status ?? 'not_issued',
       })
     },
     onSuccess: (result) => {
@@ -445,8 +448,8 @@ export default function LetterGenerate() {
     },
   })
 
-  // Frontend PDF Generation
-  const generateFrontendPdf = useCallback(async () => {
+  // Frontend PDF Generation - supports saving to database with status
+  const generateFrontendPdf = useCallback(async (status?: 'not_issued' | 'issued') => {
     if (!letterRendererRef.current || !template) return
 
     setIsGeneratingPdf(true)
@@ -491,13 +494,61 @@ export default function LetterGenerate() {
       }
 
       const recordId = previewRecordId || selectedRecords[0]?.id || 'letter'
-      pdf.save(`letter_${recordId.replace(/[^a-z0-9]/gi, '_')}.pdf`)
+      const filename = `letter_${recordId.replace(/[^a-z0-9]/gi, '_')}.pdf`
 
-      setGenerationResult({
-        success: true,
-        message: 'Letter generated successfully',
-        letterCount: 1,
-      })
+      // If status is provided, save to database instead of just downloading
+      if (status) {
+        // Get PDF as base64
+        const pdfBase64 = pdf.output('datauristring').split(',')[1]
+
+        // Get employee data from current record
+        const currentRecord = selectedRecords[0]
+        const employeeData = pdfPreview?.employee_data || currentRecord?.data || {}
+        const employeeName = employeeData[template.employee_name_column || 'emp_name'] ||
+                           employeeData['name'] ||
+                           employeeData['employee_name'] ||
+                           currentRecord?.label ||
+                           'Unknown'
+
+        // Get field values for this employee from grid or preview
+        const employeeRow = employeeRows.find(r => r.id === currentRecord?.id)
+        const fieldValues: Record<string, any> = {}
+        if (employeeRow) {
+          Object.entries(employeeRow.fields).forEach(([key, cell]) => {
+            fieldValues[key] = cell.value
+          })
+        } else if (pdfPreview?.employee_data) {
+          Object.assign(fieldValues, pdfPreview.employee_data)
+        }
+
+        // Save to database
+        const result = await letterService.saveGeneratedLetters({
+          letters: [{
+            template_id: template.id,
+            template_name: template.name,
+            employee_id: currentRecord?.id || recordId,
+            employee_name: employeeName,
+            field_values: fieldValues,
+            pdf_data: pdfBase64,
+            pdf_filename: filename,
+          }],
+          status: status,
+        })
+
+        setGenerationResult({
+          success: result.success,
+          message: status === 'issued' ? 'Letter saved and issued!' : 'Letter saved successfully',
+          letterCount: result.count,
+        })
+      } else {
+        // Just download
+        pdf.save(filename)
+        setGenerationResult({
+          success: true,
+          message: 'Letter downloaded successfully',
+          letterCount: 1,
+        })
+      }
     } catch (error) {
       console.error('Failed to generate PDF:', error)
       setGenerationResult({
@@ -508,7 +559,7 @@ export default function LetterGenerate() {
     } finally {
       setIsGeneratingPdf(false)
     }
-  }, [template, selectedRecords, previewRecordId])
+  }, [template, selectedRecords, previewRecordId, pdfPreview, employeeRows])
 
   // Toggle record selection
   const toggleRecordSelection = (record: RecordOption) => {
@@ -1999,29 +2050,57 @@ export default function LetterGenerate() {
                     {/* Action Buttons */}
                     <div className="space-y-3">
                       {!generationResult ? (
-                        <button
-                          onClick={() => {
-                            if (selectedRecords.length === 1 && pdfPreview?.employee_data) {
-                              generateFrontendPdf()
-                            } else {
-                              generateMutation.mutate()
-                            }
-                          }}
-                          disabled={generateMutation.isPending || isGeneratingPdf}
-                          className="w-full flex items-center justify-center gap-2 px-5 py-3.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-semibold rounded-xl hover:from-emerald-600 hover:to-teal-600 shadow-lg shadow-emerald-500/25 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          {generateMutation.isPending || isGeneratingPdf ? (
-                            <>
-                              <Loader2 className="w-5 h-5 animate-spin" />
-                              Generating...
-                            </>
-                          ) : (
-                            <>
-                              <Download className="w-5 h-5" />
-                              Generate & Download
-                            </>
-                          )}
-                        </button>
+                        <>
+                          {/* Save Only Button */}
+                          <button
+                            onClick={() => {
+                              if (selectedRecords.length === 1 && pdfPreview?.employee_data) {
+                                generateFrontendPdf('not_issued')
+                              } else {
+                                generateMutation.mutate({ save_to_db: true, status: 'not_issued' })
+                              }
+                            }}
+                            disabled={generateMutation.isPending || isGeneratingPdf}
+                            className="w-full flex items-center justify-center gap-2 px-5 py-3.5 bg-slate-100 text-slate-700 font-semibold rounded-xl hover:bg-slate-200 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            {generateMutation.isPending || isGeneratingPdf ? (
+                              <>
+                                <Loader2 className="w-5 h-5 animate-spin" />
+                                Saving...
+                              </>
+                            ) : (
+                              <>
+                                <FileText className="w-5 h-5" />
+                                Save Only
+                              </>
+                            )}
+                          </button>
+
+                          {/* Save & Issue Button */}
+                          <button
+                            onClick={() => {
+                              if (selectedRecords.length === 1 && pdfPreview?.employee_data) {
+                                generateFrontendPdf('issued')
+                              } else {
+                                generateMutation.mutate({ save_to_db: true, status: 'issued' })
+                              }
+                            }}
+                            disabled={generateMutation.isPending || isGeneratingPdf}
+                            className="w-full flex items-center justify-center gap-2 px-5 py-3.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-semibold rounded-xl hover:from-emerald-600 hover:to-teal-600 shadow-lg shadow-emerald-500/25 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            {generateMutation.isPending || isGeneratingPdf ? (
+                              <>
+                                <Loader2 className="w-5 h-5 animate-spin" />
+                                Saving...
+                              </>
+                            ) : (
+                              <>
+                                <Send className="w-5 h-5" />
+                                Save & Issue
+                              </>
+                            )}
+                          </button>
+                        </>
                       ) : generationResult.success ? (
                         <>
                           <div className="p-4 bg-emerald-50 rounded-xl flex items-center gap-3 mb-3">
@@ -2030,14 +2109,25 @@ export default function LetterGenerate() {
                             </div>
                             <div>
                               <p className="text-sm font-bold text-emerald-800">Success!</p>
-                              <p className="text-xs text-emerald-600">{generationResult.letterCount} letter{generationResult.letterCount > 1 ? 's' : ''} ready</p>
+                              <p className="text-xs text-emerald-600">{generationResult.letterCount} letter{generationResult.letterCount > 1 ? 's' : ''} saved</p>
                             </div>
                           </div>
+
+                          {/* View Generated Letters Button */}
+                          <button
+                            onClick={() => navigate('/letters/generated')}
+                            className="w-full flex items-center justify-center gap-2 px-5 py-3.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-semibold rounded-xl hover:from-emerald-600 hover:to-teal-600 shadow-lg shadow-emerald-500/25 transition-all"
+                          >
+                            <Mail className="w-5 h-5" />
+                            View Generated Letters
+                          </button>
+
+                          {/* Download Option */}
                           {selectedRecords.length > 1 && generationResult.jobId && (
                             <button
                               onClick={() => downloadMutation.mutate(generationResult.jobId!)}
                               disabled={downloadMutation.isPending}
-                              className="w-full flex items-center justify-center gap-2 px-5 py-3.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-semibold rounded-xl hover:from-emerald-600 hover:to-teal-600 shadow-lg shadow-emerald-500/25 transition-all disabled:opacity-50"
+                              className="w-full flex items-center justify-center gap-2 px-5 py-3.5 bg-slate-100 text-slate-700 font-semibold rounded-xl hover:bg-slate-200 transition-all disabled:opacity-50"
                             >
                               {downloadMutation.isPending ? (
                                 <>
@@ -2056,7 +2146,7 @@ export default function LetterGenerate() {
                             <button
                               onClick={() => generateFrontendPdf()}
                               disabled={isGeneratingPdf}
-                              className="w-full flex items-center justify-center gap-2 px-5 py-3.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-semibold rounded-xl hover:from-emerald-600 hover:to-teal-600 shadow-lg shadow-emerald-500/25 transition-all disabled:opacity-50"
+                              className="w-full flex items-center justify-center gap-2 px-5 py-3.5 bg-slate-100 text-slate-700 font-semibold rounded-xl hover:bg-slate-200 transition-all disabled:opacity-50"
                             >
                               {isGeneratingPdf ? (
                                 <>
@@ -2066,7 +2156,7 @@ export default function LetterGenerate() {
                               ) : (
                                 <>
                                   <Download className="w-5 h-5" />
-                                  Download Again
+                                  Download PDF
                                 </>
                               )}
                             </button>
@@ -2087,9 +2177,9 @@ export default function LetterGenerate() {
                             onClick={() => {
                               setGenerationResult(null)
                               if (selectedRecords.length === 1 && pdfPreview?.employee_data) {
-                                generateFrontendPdf()
+                                generateFrontendPdf('not_issued')
                               } else {
-                                generateMutation.mutate()
+                                generateMutation.mutate({ save_to_db: true, status: 'not_issued' })
                               }
                             }}
                             className="w-full flex items-center justify-center gap-2 px-5 py-3.5 bg-slate-900 text-white font-semibold rounded-xl hover:bg-slate-800 transition-all"

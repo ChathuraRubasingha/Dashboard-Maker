@@ -970,6 +970,8 @@ export interface LetterGenerateRequest {
   id_column: string
   global_values?: ManualPlaceholderValue[]
   per_employee_values?: PerEmployeeValues[]
+  save_to_db?: boolean
+  status?: 'not_issued' | 'issued'
 }
 
 export interface LetterGenerateResponse {

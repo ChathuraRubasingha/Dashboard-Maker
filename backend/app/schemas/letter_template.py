@@ -220,6 +220,10 @@ class LetterGenerateRequest(BaseModel):
     # Per-employee manual placeholder values (different per employee)
     per_employee_values: Optional[List[PerEmployeeValues]] = None
 
+    # Save to generated_letters database table
+    save_to_db: bool = False
+    status: Optional[str] = "not_issued"  # "not_issued" or "issued"
+
 
 class LetterGenerateResponse(BaseModel):
     """Response after generating letters."""

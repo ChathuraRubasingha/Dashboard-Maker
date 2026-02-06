@@ -1120,9 +1120,26 @@ class LetterService:
             filename = f"letter_{data.employee_id}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
             _store_generated_file(job_id, pdf_bytes, filename, "application/pdf")
 
+            # Save to database if requested
+            if data.save_to_db:
+                from app.services.generated_letter_service import GeneratedLetterService
+                gen_service = GeneratedLetterService(self.db)
+                # Get employee name from data
+                emp_name = employee_data.get('emp_name') or employee_data.get('name') or employee_data.get('employee_name') or str(data.employee_id)
+                await gen_service.create_letter(
+                    template_id=template.id,
+                    template_name=template.name,
+                    employee_id=str(data.employee_id),
+                    employee_name=emp_name,
+                    field_values={**employee_data, **manual_values},
+                    pdf_data=pdf_bytes,
+                    pdf_filename=filename,
+                    status=data.status or "not_issued",
+                )
+
             return LetterGenerateResponse(
                 success=True,
-                message="Letter generated successfully",
+                message="Letter generated successfully" + (" and saved" if data.save_to_db else ""),
                 job_id=job_id,
                 download_url=f"/api/v1/letters/generate/{job_id}/download",
                 letter_count=1,
@@ -1139,6 +1156,7 @@ class LetterService:
             # Create ZIP with all letters
             zip_buffer = BytesIO()
             letter_count = 0
+            letters_to_save = []  # For database saving
 
             # For visualization, fetch all data at once (more efficient)
             if data_source_type == 'visualization' and viz_id:
@@ -1188,6 +1206,19 @@ class LetterService:
                         zip_file.writestr(filename, pdf_bytes)
                         letter_count += 1
 
+                        # Collect for database saving
+                        if data.save_to_db:
+                            emp_name = employee_data.get('emp_name') or employee_data.get('name') or employee_data.get('employee_name') or str(emp_id)
+                            letters_to_save.append({
+                                "template_id": template.id,
+                                "template_name": template.name,
+                                "employee_id": str(emp_id),
+                                "employee_name": emp_name,
+                                "field_values": {**employee_data, **manual_values},
+                                "pdf_data": pdf_bytes,
+                                "pdf_filename": filename,
+                            })
+
             zip_buffer.seek(0)
             zip_bytes = zip_buffer.getvalue()
 
@@ -1196,9 +1227,15 @@ class LetterService:
             filename = f"letters_bulk_{datetime.now().strftime('%Y%m%d_%H%M%S')}.zip"
             _store_generated_file(job_id, zip_bytes, filename, "application/zip")
 
+            # Save to database if requested
+            if data.save_to_db and letters_to_save:
+                from app.services.generated_letter_service import GeneratedLetterService
+                gen_service = GeneratedLetterService(self.db)
+                await gen_service.create_letters_batch(letters_to_save, status=data.status or "not_issued")
+
             return LetterGenerateResponse(
                 success=True,
-                message=f"Generated {letter_count} letters successfully",
+                message=f"Generated {letter_count} letters successfully" + (" and saved" if data.save_to_db else ""),
                 job_id=job_id,
                 download_url=f"/api/v1/letters/generate/{job_id}/download",
                 letter_count=letter_count,

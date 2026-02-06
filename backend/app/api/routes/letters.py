@@ -469,3 +469,291 @@ async def delete_custom_placeholder(
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ============ Letter Data Source Configuration Endpoints ============
+
+@router.get("/data-source")
+async def get_data_source_config(
+    db: AsyncSession = Depends(get_tenant_db),
+    _: str = Depends(verify_api_key)
+):
+    """Get the letter data source configuration."""
+    from app.services.letter_data_source_service import LetterDataSourceService
+    service = LetterDataSourceService(db)
+    config = await service.get_config()
+    return config or {"configured": False}
+
+
+@router.post("/data-source")
+async def create_or_update_data_source(
+    data: dict,
+    db: AsyncSession = Depends(get_tenant_db),
+    _: str = Depends(verify_api_key)
+):
+    """Create or update the letter data source configuration."""
+    from app.services.letter_data_source_service import LetterDataSourceService
+    try:
+        service = LetterDataSourceService(db)
+        config = await service.create_or_update_config(
+            base_database_id=data.get("base_database_id"),
+            base_table_id=data.get("base_table_id"),
+            base_table_name=data.get("base_table_name", "emp_basic"),
+            employee_id_column=data.get("employee_id_column", "emp_id"),
+            employee_name_column=data.get("employee_name_column", "emp_name"),
+            extended_visualization_id=data.get("extended_visualization_id"),
+            available_columns=data.get("available_columns"),
+        )
+        return config
+    except Exception as e:
+        import traceback
+        print(f"Error configuring data source: {e}")
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/data-source/columns")
+async def get_data_source_columns(
+    db: AsyncSession = Depends(get_tenant_db),
+    _: str = Depends(verify_api_key)
+):
+    """Get available columns from the letter data source."""
+    from app.services.letter_data_source_service import LetterDataSourceService
+    service = LetterDataSourceService(db)
+    columns = await service.get_available_columns()
+    return {"columns": columns}
+
+
+@router.get("/data-source/employees")
+async def get_data_source_employees(
+    limit: int = Query(100),
+    offset: int = Query(0),
+    db: AsyncSession = Depends(get_tenant_db),
+    _: str = Depends(verify_api_key)
+):
+    """Get employee data from the letter data source."""
+    from app.services.letter_data_source_service import LetterDataSourceService
+    service = LetterDataSourceService(db)
+    data = await service.get_employee_data(limit=limit, offset=offset)
+    return data
+
+
+@router.put("/data-source/extended-visualization/{visualization_id}")
+async def set_extended_visualization(
+    visualization_id: int,
+    db: AsyncSession = Depends(get_tenant_db),
+    _: str = Depends(verify_api_key)
+):
+    """Set the extended visualization for the data source."""
+    from app.services.letter_data_source_service import LetterDataSourceService
+    try:
+        service = LetterDataSourceService(db)
+        config = await service.update_extended_visualization(visualization_id)
+        return config
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.delete("/data-source/extended-visualization")
+async def remove_extended_visualization(
+    db: AsyncSession = Depends(get_tenant_db),
+    _: str = Depends(verify_api_key)
+):
+    """Remove the extended visualization from the data source."""
+    from app.services.letter_data_source_service import LetterDataSourceService
+    try:
+        service = LetterDataSourceService(db)
+        config = await service.remove_extended_visualization()
+        return config
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ============ Generated Letters Endpoints ============
+
+@router.get("/generated")
+async def list_generated_letters(
+    status: str = Query(None, description="Filter by status: not_issued, issued"),
+    template_id: int = Query(None),
+    employee_id: str = Query(None),
+    search: str = Query(None),
+    limit: int = Query(50),
+    offset: int = Query(0),
+    db: AsyncSession = Depends(get_tenant_db),
+    _: str = Depends(verify_api_key)
+):
+    """List all generated letters with optional filtering."""
+    from app.services.generated_letter_service import GeneratedLetterService
+    service = GeneratedLetterService(db)
+    result = await service.list_letters(
+        status=status,
+        template_id=template_id,
+        employee_id=employee_id,
+        search=search,
+        limit=limit,
+        offset=offset,
+    )
+    return result
+
+
+@router.get("/generated/counts")
+async def get_generated_letter_counts(
+    db: AsyncSession = Depends(get_tenant_db),
+    _: str = Depends(verify_api_key)
+):
+    """Get counts of generated letters by status."""
+    from app.services.generated_letter_service import GeneratedLetterService
+    service = GeneratedLetterService(db)
+    counts = await service.get_counts_by_status()
+    return counts
+
+
+@router.get("/generated/{letter_id}")
+async def get_generated_letter(
+    letter_id: int,
+    db: AsyncSession = Depends(get_tenant_db),
+    _: str = Depends(verify_api_key)
+):
+    """Get a single generated letter by ID."""
+    from app.services.generated_letter_service import GeneratedLetterService
+    service = GeneratedLetterService(db)
+    letter = await service.get_letter(letter_id)
+    if not letter:
+        raise HTTPException(status_code=404, detail="Generated letter not found")
+    return letter
+
+
+@router.get("/generated/{letter_id}/pdf")
+async def download_generated_letter_pdf(
+    letter_id: int,
+    db: AsyncSession = Depends(get_tenant_db),
+    _: str = Depends(verify_api_key)
+):
+    """Download the PDF for a generated letter."""
+    from app.services.generated_letter_service import GeneratedLetterService
+    service = GeneratedLetterService(db)
+    letter = await service.get_letter(letter_id)
+    if not letter:
+        raise HTTPException(status_code=404, detail="Generated letter not found")
+
+    pdf_data = await service.get_letter_pdf(letter_id)
+    if not pdf_data:
+        raise HTTPException(status_code=404, detail="PDF not found")
+
+    return StreamingResponse(
+        BytesIO(pdf_data),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{letter.get("pdf_filename", f"letter_{letter_id}.pdf")}"'
+        }
+    )
+
+
+@router.post("/generated")
+async def save_generated_letters(
+    data: dict,
+    db: AsyncSession = Depends(get_tenant_db),
+    _: str = Depends(verify_api_key)
+):
+    """Save generated letters to the database."""
+    from app.services.generated_letter_service import GeneratedLetterService
+    try:
+        service = GeneratedLetterService(db)
+        letters_data = data.get("letters", [])
+        status = data.get("status", "not_issued")
+
+        if not letters_data:
+            raise HTTPException(status_code=400, detail="No letters provided")
+
+        results = await service.create_letters_batch(letters_data, status=status)
+        return {"success": True, "letters": results, "count": len(results)}
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        print(f"Error saving generated letters: {e}")
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.patch("/generated/{letter_id}/issue")
+async def issue_letter(
+    letter_id: int,
+    db: AsyncSession = Depends(get_tenant_db),
+    _: str = Depends(verify_api_key)
+):
+    """Issue a generated letter (change status to issued)."""
+    from app.services.generated_letter_service import GeneratedLetterService
+    service = GeneratedLetterService(db)
+    letter = await service.issue_letter(letter_id)
+    if not letter:
+        raise HTTPException(status_code=404, detail="Generated letter not found")
+    return letter
+
+
+@router.post("/generated/issue-batch")
+async def issue_letters_batch(
+    data: dict,
+    db: AsyncSession = Depends(get_tenant_db),
+    _: str = Depends(verify_api_key)
+):
+    """Issue multiple generated letters at once."""
+    from app.services.generated_letter_service import GeneratedLetterService
+    try:
+        service = GeneratedLetterService(db)
+        letter_ids = data.get("letter_ids", [])
+        if not letter_ids:
+            raise HTTPException(status_code=400, detail="No letter IDs provided")
+
+        results = await service.issue_letters_batch(letter_ids)
+        return {"success": True, "letters": results, "count": len(results)}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.delete("/generated/{letter_id}")
+async def delete_generated_letter(
+    letter_id: int,
+    db: AsyncSession = Depends(get_tenant_db),
+    _: str = Depends(verify_api_key)
+):
+    """Delete a generated letter (only if not issued)."""
+    from app.services.generated_letter_service import GeneratedLetterService
+    try:
+        service = GeneratedLetterService(db)
+        success = await service.delete_letter(letter_id)
+        if not success:
+            raise HTTPException(status_code=404, detail="Generated letter not found")
+        return {"success": True}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ============ External API Endpoints (for other systems) ============
+
+@router.get("/external/employees/{employee_id}/letters")
+async def get_employee_letters_external(
+    employee_id: str,
+    status: str = Query("issued", description="Filter by status"),
+    db: AsyncSession = Depends(get_tenant_db),
+    _: str = Depends(verify_api_key)
+):
+    """External API: Get all letters for an employee."""
+    from app.services.generated_letter_service import GeneratedLetterService
+    service = GeneratedLetterService(db)
+    letters = await service.get_letters_by_employee(employee_id, status=status)
+    return {
+        "employee_id": employee_id,
+        "letters": letters,
+        "count": len(letters)
+    }
