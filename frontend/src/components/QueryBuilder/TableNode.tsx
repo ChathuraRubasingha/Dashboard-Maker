@@ -140,9 +140,9 @@ export default function TableNode({
         </button>
       </div>
 
-      {/* Fields */}
-      <div className="max-h-48 overflow-y-auto p-1">
-        {table.fields.slice(0, 15).map((field) => (
+      {/* Fields - scrollable list showing all fields */}
+      <div className="max-h-80 overflow-y-auto p-1">
+        {table.fields.map((field) => (
           <FieldItem
             key={field.id}
             field={field}
@@ -151,11 +151,6 @@ export default function TableNode({
             onDoubleClick={onFieldDoubleClick}
           />
         ))}
-        {table.fields.length > 15 && (
-          <div className="text-xs text-gray-400 text-center py-1">
-            +{table.fields.length - 15} more fields
-          </div>
-        )}
       </div>
     </div>
   )

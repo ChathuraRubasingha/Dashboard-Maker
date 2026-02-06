@@ -33,5 +33,5 @@ class UserContext(BaseModel):
 
     @property
     def metabase_schema_name(self) -> str:
-        """Metabase schema convention: org_{org_id}"""
-        return f"org_{self.org_id}"
+        """Metabase schema name is the same as org_id (direct mapping)"""
+        return self.org_id
